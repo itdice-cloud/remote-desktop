@@ -29,6 +29,11 @@ const TEMPLATES = {
 
 let user = null;
 let session = null; // { client, keyboard }
+let waking = null; // { cancelled }
+
+const WAKE_TIMEOUT_MS = 120000;
+const WAKE_POLL_MS = 3000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function api(method, path, body) {
   const response = await fetch("/api" + path, {
@@ -69,7 +74,7 @@ async function loadHome() {
     const item = document.createElement("li");
     const button = document.createElement("button");
     button.textContent = "접속";
-    button.onclick = run(() => connect(machine));
+    button.onclick = run(() => openMachine(machine));
     item.append(`${machine.name} [${machine.protocol}] ${online.get(machine.id) ? "켜짐" : "꺼짐"} `, button);
     return item;
   }));
@@ -102,14 +107,76 @@ async function save() {
   message("저장함");
 }
 
-async function connect(machine) {
-  const { token, data_source: source, connection_id: name } = await api("POST", `/connections/${machine.id}/token`);
-  show("viewer");
-  $("#state").textContent = "접속 중";
+const isOnline = async (id) => (await api("GET", "/status")).some((s) => s.id === id && s.online);
 
+// 토큰을 받아 client를 만든다. 접속은 호출한 쪽에서 client.connect(query)로 시작한다
+async function createClient(machine) {
+  const { token, data_source: source, connection_id: name } = await api("POST", `/connections/${machine.id}/token`);
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   const tunnel = new Guacamole.WebSocketTunnel(`${scheme}://${location.host}/tunnel`);
   const client = new Guacamole.Client(tunnel);
+  const query = new URLSearchParams({
+    token,
+    GUAC_DATA_SOURCE: source,
+    GUAC_ID: name,
+    GUAC_TYPE: "c",
+    GUAC_WIDTH: String(window.innerWidth - 32),
+    GUAC_HEIGHT: String(window.innerHeight - 140),
+    GUAC_DPI: "96",
+  });
+  query.append("GUAC_IMAGE", "image/png");
+  query.append("GUAC_IMAGE", "image/jpeg");
+  return { client, tunnel, query: query.toString() };
+}
+
+async function openMachine(machine) {
+  if (waking) return;
+  if (await isOnline(machine.id)) await connect(machine);
+  else await wake(machine);
+}
+
+// guacd 1.6.0은 대기 기능을 쓰면 WOL 패킷을 안 보내므로 대기는 여기서 한다
+async function wake(machine) {
+  const attempt = { cancelled: false };
+  waking = attempt;
+  $("#waking").hidden = false;
+  const started = Date.now();
+  const elapsed = () => Math.round((Date.now() - started) / 1000);
+  let trigger = null;
+  try {
+    // 접속을 한 번 시도하면 guacd가 WOL 패킷을 보낸다. 이 시도의 실패는 무시한다
+    trigger = await createClient(machine);
+    trigger.client.connect(trigger.query);
+
+    while (!attempt.cancelled && Date.now() - started < WAKE_TIMEOUT_MS) {
+      $("#waking span").textContent = `${machine.name} 켜는 중… ${elapsed()}초`;
+      await sleep(WAKE_POLL_MS);
+      if (attempt.cancelled || !(await isOnline(machine.id))) continue;
+
+      $("#waking span").textContent = `${machine.name} 켜짐. 접속 준비 중…`;
+      await sleep(WAKE_POLL_MS); // 포트가 열린 직후에는 서비스가 덜 올라왔을 수 있다
+      if (!attempt.cancelled) await connect(machine);
+      return;
+    }
+    if (!attempt.cancelled) message("2분 안에 켜지지 않음. WOL 설정을 확인해 줘");
+  } finally {
+    trigger?.client.disconnect();
+    waking = null;
+    $("#waking").hidden = true;
+  }
+}
+
+const cancelWake = () => {
+  if (!waking) return;
+  waking.cancelled = true;
+  $("#waking span").textContent = "취소 중…";
+};
+
+async function connect(machine) {
+  const { client, tunnel, query } = await createClient(machine);
+  show("viewer");
+  $("#state").textContent = "접속 중";
+
   const display = client.getDisplay().getElement();
   $("#screen").replaceChildren(display);
 
@@ -140,18 +207,7 @@ async function connect(machine) {
   keyboard.onkeyup = (keysym) => client.sendKeyEvent(0, keysym);
 
   session = { client, keyboard };
-  const query = new URLSearchParams({
-    token,
-    GUAC_DATA_SOURCE: source,
-    GUAC_ID: name,
-    GUAC_TYPE: "c",
-    GUAC_WIDTH: String(window.innerWidth - 32),
-    GUAC_HEIGHT: String(window.innerHeight - 140),
-    GUAC_DPI: "96",
-  });
-  query.append("GUAC_IMAGE", "image/png");
-  query.append("GUAC_IMAGE", "image/jpeg");
-  client.connect(query.toString());
+  client.connect(query);
   $("#screen").focus();
 }
 
@@ -182,7 +238,8 @@ $("#login").onsubmit = run(async (event) => {
   form.reset();
   await loadHome();
 });
-$("#logout").onclick = run(async () => { await api("POST", "/auth/logout"); show("login"); });
+$("#logout").onclick = run(async () => { cancelWake(); await api("POST", "/auth/logout"); show("login"); });
+$("#cancel").onclick = cancelWake;
 $("#refresh").onclick = run(loadHome);
 $("#target").onchange = run(selectTarget);
 $("#editor").onsubmit = run(save);
