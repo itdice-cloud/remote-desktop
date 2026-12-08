@@ -2,7 +2,7 @@
 File        : web/public/index.html
 Description : 접속 검증용 임시 페이지 (정식 SPA를 만들면 버린다)
 Created     : 2026-12-07
-Last Updated: 2026-12-07
+Last Updated: 2026-12-08
 -->
 <!doctype html>
 <html lang="ko">
@@ -16,7 +16,8 @@ Last Updated: 2026-12-07
     textarea { width: 100%; max-width: 640px; }
     [hidden] { display: none !important; }
     li { margin: 4px 0; }
-    #screen { overflow: auto; background: #000; margin-top: 8px; }
+    /* Guacamole canvas는 z-index:-1이라 isolation이 없으면 배경 뒤로 깔린다 */
+    #screen { overflow: auto; background: #000; margin-top: 8px; isolation: isolate; }
   </style>
 </head>
 <body>

@@ -2,7 +2,7 @@
 File        : docs/architecture.md
 Description : Remote Desktop 구성과 결정 사항
 Created     : 2026-12-07
-Last Updated: 2026-12-07
+Last Updated: 2026-12-08
 -->
 # Remote Desktop 구성
 
@@ -43,6 +43,10 @@ POST/PUT/DELETE에는 `X-RD-Request: 1` 헤더가 필요하다 (CSRF 방지).
 | `GET/POST/PUT/DELETE /api/connections[/{id}]` | 관리자 | PC 설정. 비밀값은 생략하면 유지, 빈 문자열이면 삭제 |
 
 그룹 변경은 다음 로그인부터 적용된다 (세션 12시간).
+
+## 원격 화면 표시 (SPA에도 적용)
+`guacamole-common-js`의 canvas는 `z-index: -1`이다. 배경색이 있는 컨테이너에는 `isolation: isolate`를 줘야 한다.
+없으면 RDP 화면이 배경 뒤에 가려 검게 보인다 (2026-12-08 확인).
 
 ## 임시 테스트 페이지
 `web/public/`의 `index.html`, `test.js`는 접속 검증용이다. 정식 SPA를 만들면 지운다.
