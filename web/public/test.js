@@ -2,7 +2,7 @@
  * File        : web/public/test.js
  * Description : 접속 검증용 임시 클라이언트 (로그인, PC 설정, 원격 화면)
  * Created     : 2026-12-07
- * Last Updated: 2026-12-07
+ * Last Updated: 2026-12-08
  */
 "use strict";
 
@@ -10,19 +10,20 @@ const $ = (selector) => document.querySelector(selector);
 const message = (text) => { $("#message").textContent = text; };
 const show = (id) => ["login", "home", "viewer"].forEach((s) => { $("#" + s).hidden = s !== id; });
 
+// wol-wait-time은 0으로 둔다. guacd 1.6.0은 0보다 크면 패킷을 보내지 않는다 (docs/architecture.md)
 const TEMPLATES = {
   rdp: {
     hostname: "", port: "3389", username: "", security: "any", "ignore-cert": "true",
     "disable-auth": "true", width: "1600", height: "900", dpi: "96", "color-depth": "16",
     "force-lossless": "true", cursor: "remote",
     "wol-send-packet": "false", "wol-mac-addr": "",
-    "wol-broadcast-addr": "255.255.255.255", "wol-udp-port": "2304", "wol-wait-time": "20",
+    "wol-broadcast-addr": "255.255.255.255", "wol-udp-port": "2304", "wol-wait-time": "0",
   },
   ssh: {
     hostname: "", port: "22", username: "", "font-name": "Hack Nerd Font Mono",
     "font-size": "14", scrollback: "1024",
     "wol-send-packet": "false", "wol-mac-addr": "",
-    "wol-broadcast-addr": "255.255.255.255", "wol-udp-port": "2304", "wol-wait-time": "20",
+    "wol-broadcast-addr": "255.255.255.255", "wol-udp-port": "2304", "wol-wait-time": "0",
   },
 };
 

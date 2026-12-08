@@ -44,6 +44,13 @@ POST/PUT/DELETE에는 `X-RD-Request: 1` 헤더가 필요하다 (CSRF 방지).
 
 그룹 변경은 다음 로그인부터 적용된다 (세션 12시간).
 
+## WOL: `wol-wait-time`은 `0`
+guacd 1.6.0은 `wol-wait-time` > 0이면 TCP 접속 확인 후 실패할 때만 패킷을 보낸다. 그런데 `guac_tcp_connect`가
+`SO_ERROR`를 확인하지 않아 꺼진 PC도 접속 성공으로 판단하고 **패킷을 보내지 않는다** (1.6.0 `src/libguac/tcp.c`).
+- `0`이면 확인 없이 바로 보낸다 (2026-12-08 패킷 수신 확인). 대신 첫 접속은 실패하므로 부팅 후 다시 접속한다.
+- SPA: 꺼진 PC는 "깨우는 중"을 표시하고, `/api/status`가 online이 되면 자동으로 다시 접속한다.
+- guacd를 올릴 때 이 문제가 고쳐졌는지 확인한다.
+
 ## 원격 화면 표시 (SPA에도 적용)
 `guacamole-common-js`의 canvas는 `z-index: -1`이다. 배경색이 있는 컨테이너에는 `isolation: isolate`를 줘야 한다.
 없으면 RDP 화면이 배경 뒤에 가려 검게 보인다 (2026-12-08 확인).
