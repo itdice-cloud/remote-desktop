@@ -1,0 +1,21 @@
+# ------------------------------------------------------------------
+# File        : .gitignore
+# Description : git 추적 제외 목록 (IDE 설정, 비밀값, 런타임 데이터)
+# Created     : 2026-12-02
+# Last Updated: 2026-12-07
+# ------------------------------------------------------------------
+
+### Git files ###
+.git
+
+### JetBrains IDEA ###
+.idea
+
+### Secrets / runtime data ###
+.env
+data/
+
+### Python ###
+.venv/
+__pycache__/
+.pytest_cache/

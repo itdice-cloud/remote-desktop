@@ -1,0 +1,28 @@
+# ------------------------------------------------------------------
+# File        : api/pyproject.toml
+# Description : API 의존성
+# Created     : 2026-12-07
+# Last Updated: 2026-12-07
+# ------------------------------------------------------------------
+[project]
+name = "remote-desktop-api"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "cryptography>=51.0.1",
+    "fastapi>=0.165.2",
+    "httpx>=0.29.0",
+    "ldap3>=2.9.1",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

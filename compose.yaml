@@ -1,0 +1,87 @@
+# ------------------------------------------------------------------
+# File        : compose.yaml
+# Description : Remote Desktop 스택 (web / api / guacamole / guacd)
+# Created     : 2026-12-07
+# Last Updated: 2026-12-07
+# ------------------------------------------------------------------
+services:
+  web:
+    build: ./web
+    container_name: remote-desktop-web
+    restart: unless-stopped
+    networks:
+      - remote-desktop-net
+      - universal-gateway-service-network
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: universal-gateway-service-network
+      traefik.http.routers.remote-desktop.rule: Host(`remote.itdice.net`)
+      traefik.http.routers.remote-desktop.entrypoints: https
+      traefik.http.routers.remote-desktop.tls: "true"
+      traefik.http.routers.remote-desktop.service: remote-desktop
+      traefik.http.routers.remote-desktop.middlewares: error-pages-gateway@file
+      traefik.http.services.remote-desktop.loadbalancer.server.port: "8080"
+
+  api:
+    build: ./api
+    container_name: remote-desktop-api
+    restart: unless-stopped
+    environment:
+      JSON_SECRET_KEY: ${JSON_SECRET_KEY:?JSON_SECRET_KEY 필요}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY 필요}
+      LDAP_URL: ${LDAP_URL:?LDAP_URL 필요}
+      LDAP_TLS_NAME: ${LDAP_TLS_NAME:-}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:?LDAP_BASE_DN 필요}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:-}
+      LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-}
+      ACCESS_GROUP: ${ACCESS_GROUP:-remote}
+      ADMIN_GROUP: ${ADMIN_GROUP:-administrators}
+    volumes:
+      - ./data/api:/data   # uid 1000이 쓰므로 Everyone 읽기·쓰기 ACL 필요
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 30s
+      timeout: 5s
+    networks:
+      - remote-desktop-net
+
+  guacamole:
+    image: guacamole/guacamole:1.6.0
+    container_name: remote-desktop-guacamole
+    restart: unless-stopped
+    environment:
+      GUACD_HOSTNAME: ${GUACD_BIND_IP:-172.30.50.1}
+      GUACD_PORT: ${GUACD_PORT:-10022}
+      JSON_SECRET_KEY: ${JSON_SECRET_KEY:?JSON_SECRET_KEY 필요}   # 32자리 hex
+      # 토큰 요청이 전부 api IP에서 나가므로 IP 차단 확장은 끈다 (로그인 제한은 api가 담당)
+      BAN_ENABLED: "false"
+    networks:
+      - remote-desktop-net
+
+  guacd:
+    image: guacamole/guacd:1.6.0
+    container_name: remote-desktop-guacd
+    restart: unless-stopped
+    # WOL 브로드캐스트가 LAN으로 나가야 해서 host 네트워크를 쓴다.
+    # 인증이 없는 데몬이라 0.0.0.0이 아니라 스택 브리지 게이트웨이 IP에만 바인드한다.
+    network_mode: host
+    # 이미지 entrypoint가 guacd를 실행하므로 command에는 옵션만 적는다 (실행 파일 경로를 넣으면 옵션이 무시됨)
+    command: ["-b", "${GUACD_BIND_IP:-172.30.50.1}", "-l", "${GUACD_PORT:-10022}"]
+    healthcheck:   # 이미지 기본값은 127.0.0.1:4822 고정
+      test: ["CMD-SHELL", "nc -z ${GUACD_BIND_IP:-172.30.50.1} ${GUACD_PORT:-10022} || exit 1"]
+      interval: 30s
+      timeout: 5s
+    volumes:
+      # SSH 터미널용 글꼴 (Hack Nerd Font Mono). guacd는 uid 1000이라 Everyone 읽기 ACL 필요
+      - ./guacd/fonts:/usr/share/fonts/custom:ro
+
+networks:
+  remote-desktop-net:
+    name: remote-desktop-net
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.50.0/24
+          gateway: 172.30.50.1
+  universal-gateway-service-network:
+    external: true

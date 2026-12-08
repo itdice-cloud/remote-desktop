@@ -1,0 +1,65 @@
+<!--
+File        : web/public/index.html
+Description : 접속 검증용 임시 페이지 (정식 SPA를 만들면 버린다)
+Created     : 2026-12-07
+Last Updated: 2026-12-07
+-->
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Remote Desktop (test)</title>
+  <style>
+    body { font-family: sans-serif; margin: 16px; }
+    input, select, textarea, button { font: inherit; margin: 2px 0; }
+    textarea { width: 100%; max-width: 640px; }
+    [hidden] { display: none !important; }
+    li { margin: 4px 0; }
+    #screen { overflow: auto; background: #000; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <p id="message" role="status"></p>
+
+  <form id="login" hidden>
+    <input name="username" placeholder="ID" autocomplete="username" required>
+    <input name="password" type="password" placeholder="비밀번호" autocomplete="current-password" required>
+    <button>로그인</button>
+  </form>
+
+  <section id="home" hidden>
+    <p><span id="who"></span> <button id="refresh">새로고침</button> <button id="logout">로그아웃</button></p>
+    <ul id="machines"></ul>
+
+    <details id="admin" hidden>
+      <summary>PC 설정</summary>
+      <form id="editor">
+        <p>
+          <select id="target"></select>
+          <input name="name" placeholder="이름" required>
+          <select name="protocol"><option>rdp</option><option>ssh</option></select>
+        </p>
+        <textarea name="parameters" rows="14" spellcheck="false"></textarea>
+        <p>
+          <input name="password" type="password" placeholder="PC 비밀번호 (비우면 유지)" autocomplete="new-password">
+        </p>
+        <textarea name="privateKey" rows="3" placeholder="SSH 개인 키 (선택, 비우면 유지)" spellcheck="false"></textarea>
+        <p><button>저장</button> <button type="button" id="remove">삭제</button></p>
+      </form>
+    </details>
+  </section>
+
+  <section id="viewer" hidden>
+    <button id="disconnect">연결 끊기</button>
+    <button id="cad">Ctrl+Alt+Del</button>
+    <span id="state"></span>
+    <br>
+    <textarea id="clipboard" rows="2" placeholder="클립보드: 원격에서 복사하면 여기에 나타나고, 여기에 입력하면 원격으로 보냄"></textarea>
+    <div id="screen" tabindex="0"></div>
+  </section>
+
+  <script src="guacamole-common.js"></script>
+  <script src="test.js"></script>
+</body>
+</html>
