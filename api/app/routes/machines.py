@@ -1,0 +1,332 @@
+"""
+File        : api/app/routes/machines.py
+Description : PC 설정 CRUD, 접속 토큰, 상태 확인
+Created     : 2026-12-19
+Last Updated: 2026-12-19
+"""
+import asyncio
+import ipaddress
+import re
+from datetime import timezone
+from typing import Literal
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+
+from app import guac_token
+from app.crypto import decrypt, encrypt
+from app.db import AuditEvent, Machine
+from app.deps import Admin, Config, Db, User, audit, require_app_header
+
+router = APIRouter(prefix="/api")
+
+PROTOCOLS = ("rdp", "ssh")
+DEFAULT_PORTS = {"rdp": 3389, "ssh": 22}
+
+# 화면 크기는 접속할 때 브라우저가 정한다. wol-wait-time은 항상 0:
+# guacd 1.6.0은 0보다 크면 접속 확인이 거짓 성공해서 WOL 패킷을 보내지 않는다 (docs/architecture.md)
+GUAC_DEFAULTS = {
+    "rdp": {"security": "any", "ignore-cert": "true", "disable-auth": "true", "disable-gfx": "true"},
+    "ssh": {"font-name": "Hack Nerd Font Mono", "font-size": "14", "scrollback": "1024"},
+}
+
+# 고급 설정으로 받는 Guacamole 파라미터. 호스트 파일을 쓰는 옵션(drive, recording 등)은 허용하지 않는다
+ALLOWED_PARAMETERS = {
+    "rdp": {
+        "security", "ignore-cert", "disable-auth", "disable-gfx", "color-depth", "force-lossless", "cursor", "dpi",
+        "enable-wallpaper", "enable-font-smoothing", "enable-theming", "enable-full-window-drag",
+        "enable-desktop-composition", "enable-menu-animations", "resize-method", "server-layout", "timezone",
+        "disable-copy", "disable-paste", "domain", "console", "read-only",
+    },
+    "ssh": {
+        "font-name", "font-size", "scrollback", "color-scheme", "terminal-type", "server-alive-interval",
+        "host-key", "disable-copy", "disable-paste", "read-only",
+    },
+}
+
+NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+HOST = re.compile(r"^[A-Za-z0-9._:-]{1,253}$")
+MAC = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+
+# 비밀값을 받는 자리. 생략(None)하면 기존 값을 유지하고, 빈 문자열이면 지운다
+SECRET_FIELDS = {
+    None: {"password": "password"},
+    "rdp": {"password": "rdp.password"},
+    "ssh": {"password": "ssh.password", "private_key": "ssh.private-key", "passphrase": "ssh.passphrase"},
+}
+
+
+class Wol(BaseModel):
+    mac: str
+    broadcast: str = "255.255.255.255"
+    udp_port: int = Field(default=2304, ge=1, le=65535)
+
+    @field_validator("mac")
+    @classmethod
+    def _mac(cls, value: str) -> str:
+        if not MAC.match(value):
+            raise ValueError("mac_invalid")
+        return value.upper()
+
+    @field_validator("broadcast")
+    @classmethod
+    def _broadcast(cls, value: str) -> str:
+        ipaddress.IPv4Address(value)  # guacd는 IPv4 주소 문자열만 받는다
+        return value
+
+
+class ProtocolIn(BaseModel):
+    port: int | None = Field(default=None, ge=1, le=65535)
+    username: str = ""
+    password: str | None = None
+    parameters: dict[str, str] = {}
+
+
+class RdpIn(ProtocolIn):
+    pass
+
+
+class SshIn(ProtocolIn):
+    private_key: str | None = None
+    passphrase: str | None = None
+
+
+class MachineBody(BaseModel):
+    name: str
+    hostname: str
+    username: str = ""
+    password: str | None = None
+    wol: Wol | None = None
+    rdp: RdpIn | None = None
+    ssh: SshIn | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        if not NAME.match(value):
+            raise ValueError("name_invalid")
+        return value
+
+    @field_validator("hostname")
+    @classmethod
+    def _hostname(cls, value: str) -> str:
+        if not HOST.match(value):
+            raise ValueError("hostname_invalid")
+        return value
+
+    @model_validator(mode="after")
+    def _check(self):
+        if self.rdp is None and self.ssh is None:
+            raise ValueError("protocol_required")
+        for protocol in PROTOCOLS:
+            conf = getattr(self, protocol)
+            unknown = set(conf.parameters) - ALLOWED_PARAMETERS[protocol] if conf else set()
+            if unknown:
+                raise ValueError(f"parameter_not_allowed: {sorted(unknown)}")
+        return self
+
+
+class Prompt(BaseModel):
+    """저장하지 않은 계정을 접속할 때 입력"""
+
+    protocol: Literal["rdp", "ssh"]
+    username: str | None = None
+    password: str | None = None
+
+
+def _find(db, machine_id: int) -> Machine:
+    machine = db.get(Machine, machine_id)
+    if machine is None:
+        raise HTTPException(404, "not_found")
+    return machine
+
+
+def _protocols(machine: Machine) -> list[str]:
+    return [p for p in PROTOCOLS if getattr(machine, p) is not None]
+
+
+def _utc(value) -> str | None:
+    return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z") if value else None
+
+
+def _last_connected(db) -> dict[str, str]:
+    """PC 이름 -> 마지막 접속 시각. 접속 기록의 대상은 '<이름>:<프로토콜>'이다"""
+    rows = db.execute(
+        select(AuditEvent.target, func.max(AuditEvent.at)).where(AuditEvent.action == "connect").group_by(AuditEvent.target)
+    )
+    latest: dict[str, str] = {}
+    for target, at in rows:
+        name = target.split(":", 1)[0]
+        if name not in latest or at > latest[name]:
+            latest[name] = at
+    return latest
+
+
+def _summary(machine: Machine, last: dict) -> dict:
+    return {
+        "id": machine.id,
+        "name": machine.name,
+        "hostname": machine.hostname,
+        "protocols": _protocols(machine),
+        "wol": machine.wol is not None,
+        "last_connected": _utc(last.get(machine.name)),
+    }
+
+
+def _detail(machine: Machine, key: str) -> dict:
+    # 비밀값은 어떤 응답에도 넣지 않고 저장 여부만 알려준다
+    return {
+        "id": machine.id,
+        "name": machine.name,
+        "hostname": machine.hostname,
+        "username": machine.username,
+        "wol": machine.wol,
+        "rdp": machine.rdp,
+        "ssh": machine.ssh,
+        "secrets_set": sorted(decrypt(machine.secrets, key)),
+    }
+
+
+def apply(machine: Machine, body: MachineBody, key: str) -> None:
+    secrets = decrypt(machine.secrets or "", key)
+
+    def merge(section: str | None, source: BaseModel | MachineBody) -> None:
+        for field, secret_key in SECRET_FIELDS[section].items():
+            value = getattr(source, field, None)
+            if value is None:
+                continue
+            if value:
+                secrets[secret_key] = value
+            else:
+                secrets.pop(secret_key, None)
+
+    merge(None, body)
+    for protocol in PROTOCOLS:
+        conf: ProtocolIn | None = getattr(body, protocol)
+        if conf is None:  # 끈 프로토콜의 비밀값은 남기지 않는다
+            for secret_key in [k for k in secrets if k.startswith(f"{protocol}.")]:
+                del secrets[secret_key]
+            setattr(machine, protocol, None)
+            continue
+        merge(protocol, conf)
+        setattr(machine, protocol, {
+            "port": conf.port or DEFAULT_PORTS[protocol], "username": conf.username, "parameters": conf.parameters,
+        })
+
+    machine.name = body.name
+    machine.hostname = body.hostname
+    machine.username = body.username
+    machine.wol = body.wol.model_dump() if body.wol else None
+    machine.secrets = encrypt(secrets, key)
+
+
+def _save(db, machine: Machine) -> None:
+    db.add(machine)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "name_exists")
+
+
+def guac_parameters(machine: Machine, protocol: str, key: str, prompt: Prompt | None = None) -> dict[str, str]:
+    conf = getattr(machine, protocol)
+    if conf is None:
+        raise HTTPException(404, "protocol_disabled")
+    secrets = decrypt(machine.secrets, key)
+
+    params = {**GUAC_DEFAULTS[protocol], **conf["parameters"], "hostname": machine.hostname, "port": str(conf["port"])}
+    username = (prompt and prompt.username) or conf["username"] or machine.username
+    password = (prompt and prompt.password) or secrets.get(f"{protocol}.password") or secrets.get("password")
+    if username:
+        params["username"] = username
+    if password:
+        params["password"] = password
+    if protocol == "ssh":
+        for name in ("private-key", "passphrase"):
+            if secrets.get(f"ssh.{name}"):
+                params[name] = secrets[f"ssh.{name}"]
+    if machine.wol:
+        params |= {
+            "wol-send-packet": "true",
+            "wol-mac-addr": machine.wol["mac"],
+            "wol-broadcast-addr": machine.wol["broadcast"],
+            "wol-udp-port": str(machine.wol["udp_port"]),
+            "wol-wait-time": "0",
+        }
+    return params
+
+
+@router.get("/machines")
+def list_machines(db: Db, user: User):
+    last = _last_connected(db)
+    return [_summary(m, last) for m in db.scalars(select(Machine).order_by(Machine.id))]
+
+
+@router.get("/machines/{machine_id}")
+def get_machine(machine_id: int, db: Db, user: Admin, settings: Config):
+    return _detail(_find(db, machine_id), settings.encryption_key)
+
+
+@router.post("/machines", status_code=201, dependencies=[Depends(require_app_header)])
+def create_machine(body: MachineBody, request: Request, db: Db, user: Admin, settings: Config):
+    machine = Machine()
+    apply(machine, body, settings.encryption_key)
+    _save(db, machine)
+    audit(db, request, user.username, "machine_create", machine.name)
+    return _detail(machine, settings.encryption_key)
+
+
+@router.put("/machines/{machine_id}", dependencies=[Depends(require_app_header)])
+def update_machine(machine_id: int, body: MachineBody, request: Request, db: Db, user: Admin, settings: Config):
+    machine = _find(db, machine_id)
+    apply(machine, body, settings.encryption_key)
+    _save(db, machine)
+    audit(db, request, user.username, "machine_update", machine.name)
+    return _detail(machine, settings.encryption_key)
+
+
+@router.delete("/machines/{machine_id}", status_code=204, dependencies=[Depends(require_app_header)])
+def delete_machine(machine_id: int, request: Request, db: Db, user: Admin):
+    machine = _find(db, machine_id)
+    db.delete(machine)
+    audit(db, request, user.username, "machine_delete", machine.name)
+
+
+@router.post("/machines/{machine_id}/token", dependencies=[Depends(require_app_header)])
+def issue_token(machine_id: int, prompt: Prompt, request: Request, db: Db, user: User, settings: Config):
+    machine = _find(db, machine_id)
+    protocol = prompt.protocol
+    parameters = guac_parameters(machine, protocol, settings.encryption_key, prompt)
+    connection_id = f"{machine.name}-{protocol}"
+    data = guac_token.build_data(settings.json_secret_key, user.username, connection_id, protocol, parameters)
+    try:
+        token = guac_token.request_token(settings.guacamole_url, data)
+    except (httpx.HTTPError, KeyError, ValueError):
+        raise HTTPException(502, "guacamole_unavailable")
+    audit(db, request, user.username, "connect", f"{machine.name}:{protocol}")
+    return {"token": token, "data_source": "json", "connection_id": connection_id}
+
+
+async def _online(host: str, port: int) -> bool:
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=1.5)
+    except (OSError, ValueError, asyncio.TimeoutError):
+        return False
+    writer.close()
+    return True
+
+
+@router.get("/status")
+async def status(db: Db, user: User):
+    machines = list(db.scalars(select(Machine).order_by(Machine.id)))
+    probes = [(m, p) for m in machines for p in _protocols(m)]
+    results = await asyncio.gather(*(_online(m.hostname, getattr(m, p)["port"]) for m, p in probes))
+
+    ports: dict[int, dict[str, bool]] = {m.id: {} for m in machines}
+    for (machine, protocol), online in zip(probes, results):
+        ports[machine.id][protocol] = online
+    return [{"id": m.id, "online": any(ports[m.id].values()), "protocols": ports[m.id]} for m in machines]

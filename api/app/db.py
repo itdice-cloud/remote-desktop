@@ -1,8 +1,8 @@
 """
 File        : api/app/db.py
-Description : SQLite 모델 (연결 설정, 세션, 감사 로그)
+Description : SQLite 모델 (PC 설정, 세션, 감사 로그)
 Created     : 2026-12-07
-Last Updated: 2026-12-07
+Last Updated: 2026-12-19
 """
 from datetime import datetime, timezone
 
@@ -20,12 +20,17 @@ class Base(DeclarativeBase):
 
 
 class Machine(Base):
-    __tablename__ = "connections"
+    """PC 한 대. RDP와 SSH는 켜진 것만 설정을 갖는다 (None이면 꺼짐)"""
+
+    __tablename__ = "machines"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
-    protocol: Mapped[str]
-    parameters: Mapped[dict] = mapped_column(JSON)  # 평문 파라미터
-    secrets: Mapped[str] = mapped_column(default="")  # 암호화한 JSON
+    hostname: Mapped[str]
+    username: Mapped[str] = mapped_column(default="")  # RDP, SSH 공통 계정
+    wol: Mapped[dict | None] = mapped_column(JSON, default=None)  # {mac, broadcast, udp_port}
+    rdp: Mapped[dict | None] = mapped_column(JSON, default=None)  # {port, username, parameters}
+    ssh: Mapped[dict | None] = mapped_column(JSON, default=None)
+    secrets: Mapped[str] = mapped_column(default="")  # 암호화한 JSON. 키는 password, rdp.password, ssh.private-key 등
 
 
 class LoginSession(Base):

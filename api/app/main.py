@@ -2,7 +2,7 @@
 File        : api/app/main.py
 Description : FastAPI 앱 구성
 Created     : 2026-12-07
-Last Updated: 2026-12-07
+Last Updated: 2026-12-19
 """
 from fastapi import FastAPI
 
@@ -10,7 +10,7 @@ from app.auth.base import PasswordProvider
 from app.auth.ldap import LdapProvider
 from app.config import Settings, get_settings
 from app.db import make_session_factory
-from app.routes import auth, connections
+from app.routes import auth, machines
 
 
 def create_app(settings: Settings | None = None, provider: PasswordProvider | None = None) -> FastAPI:
@@ -21,7 +21,7 @@ def create_app(settings: Settings | None = None, provider: PasswordProvider | No
     app.state.provider = provider or LdapProvider(settings)
     app.state.limiter = auth.RateLimiter()
     app.include_router(auth.router)
-    app.include_router(connections.router)
+    app.include_router(machines.router)
 
     @app.get("/api/health")
     def health():

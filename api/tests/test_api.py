@@ -2,7 +2,7 @@
 File        : api/tests/test_api.py
 Description : 로그인/권한/401 정책, 비밀값 보호, 토큰 형식, LDAP 그룹 확인
 Created     : 2026-12-07
-Last Updated: 2026-12-07
+Last Updated: 2026-12-19
 """
 import base64
 import hashlib
@@ -31,9 +31,13 @@ USERS = {
     "only-admin": frozenset({"administrators"}),
 }
 MACHINE = {
-    "name": "Main",
-    "protocol": "rdp",
-    "parameters": {"hostname": "127.0.0.1", "port": "1", "password": "s3cret"},
+    "name": "main",
+    "hostname": "127.0.0.1",
+    "username": "itdice",
+    "password": "s3cret",
+    "wol": {"mac": "b4:2e:99:31:39:5c"},
+    "rdp": {"port": 1},
+    "ssh": {"port": 2, "private_key": "KEY-BODY", "username": "ops"},
 }
 
 
@@ -83,25 +87,25 @@ def test_anonymous_is_401(app):
     client = client_for(app)
     for method, path in [
         ("get", "/api/auth/me"),
-        ("get", "/api/connections"),
-        ("get", "/api/connections/1"),
+        ("get", "/api/machines"),
+        ("get", "/api/machines/1"),
         ("get", "/api/status"),
-        ("post", "/api/connections/1/token"),
-        ("delete", "/api/connections/1"),
+        ("post", "/api/machines/1/token"),
+        ("delete", "/api/machines/1"),
     ]:
         assert getattr(client, method)(path).status_code == 401, path
 
 
 def test_non_admin_cannot_manage(app):
     client = client_for(app, "user")
-    assert client.post("/api/connections", json=MACHINE).status_code == 401
-    assert client.get("/api/connections/1").json() == {"detail": "admin_required"}
+    assert client.post("/api/machines", json=MACHINE).status_code == 401
+    assert client.get("/api/machines/1").json() == {"detail": "admin_required"}
 
 
 def test_csrf_header_required(app):
     client = client_for(app, "admin")
     del client.headers["X-RD-Request"]
-    assert client.post("/api/connections", json=MACHINE).status_code == 400
+    assert client.post("/api/machines", json=MACHINE).status_code == 400
 
 
 def test_logout_ends_session(app):
@@ -120,42 +124,118 @@ def test_rate_limit(app):
     assert codes == [401] * 5 + [429]
 
 
-def test_secrets_are_hidden_encrypted_and_kept(app):
+def test_machine_has_both_protocols_and_hides_secrets(app):
     client = client_for(app, "admin")
-    created = client.post("/api/connections", json=MACHINE).json()
-    assert created["secrets_set"] == ["password"]
-    assert "s3cret" not in json.dumps(created)
+    created = client.post("/api/machines", json=MACHINE).json()
+    assert created["rdp"]["port"] == 1 and created["ssh"]["port"] == 2
+    assert created["wol"] == {"mac": "B4:2E:99:31:39:5C", "broadcast": "255.255.255.255", "udp_port": 2304}
+    assert created["secrets_set"] == ["password", "ssh.private-key"]
+    assert "s3cret" not in json.dumps(created) and "KEY-BODY" not in json.dumps(created)
     with app.state.sessions() as db:
-        row = db.get(Machine, created["id"])
-        assert "s3cret" not in row.secrets and "password" not in row.parameters
+        assert "s3cret" not in db.get(Machine, created["id"]).secrets
 
-    # 비밀값을 생략하면 유지, 빈 문자열이면 삭제
-    url = f"/api/connections/{created['id']}"
-    body = MACHINE | {"parameters": {"hostname": "10.0.0.1"}}
-    assert client.put(url, json=body).json()["secrets_set"] == ["password"]
-    body["parameters"]["password"] = ""
+    listed = client_for(app, "user").get("/api/machines").json()
+    assert listed == [{
+        "id": 1, "name": "main", "hostname": "127.0.0.1", "protocols": ["rdp", "ssh"], "wol": True, "last_connected": None,
+    }]
+
+
+def test_secrets_are_kept_deleted_and_dropped_with_protocol(app):
+    client = client_for(app, "admin")
+    machine_id = client.post("/api/machines", json=MACHINE).json()["id"]
+    url = f"/api/machines/{machine_id}"
+    body = {"name": "main", "hostname": "10.0.0.1", "rdp": {}, "ssh": {"port": 2}}  # 비밀값을 생략하면 유지
+    assert client.put(url, json=body).json()["secrets_set"] == ["password", "ssh.private-key"]
+
+    body["password"] = ""  # 빈 문자열이면 삭제
+    body["ssh"]["private_key"] = ""
     assert client.put(url, json=body).json()["secrets_set"] == []
-    assert client.post("/api/connections", json=body).status_code == 409
+
+    body["ssh"]["password"] = "pw"
+    assert client.put(url, json=body).json()["secrets_set"] == ["ssh.password"]
+    body["ssh"] = None  # 프로토콜을 끄면 그 비밀값도 지운다
+    assert client.put(url, json=body).json()["secrets_set"] == []
+    assert client.get(url).json()["ssh"] is None
 
 
-def test_token_and_status(app, monkeypatch):
-    sent = {}
-    monkeypatch.setattr(guac_token, "request_token", lambda url, data: sent.update(data=data) or "TOKEN")
-    client_for(app, "admin").post("/api/connections", json=MACHINE)
-    client = client_for(app, "user")
-    response = client.post("/api/connections/1/token", json={"username": "typed"})
-    assert response.json() == {"token": "TOKEN", "data_source": "json", "connection_id": "Main"}
+@pytest.mark.parametrize("change", [
+    {"rdp": None, "ssh": None},
+    {"name": "Bad Name"},
+    {"hostname": "bad host"},
+    {"wol": {"mac": "not-a-mac"}},
+    {"rdp": {"parameters": {"drive-path": "/"}}},
+    {"ssh": {"port": 70000}},
+])
+def test_invalid_machine_is_rejected(app, change):
+    response = client_for(app, "admin").post("/api/machines", json=MACHINE | change)
+    assert response.status_code == 422
 
+
+def test_duplicate_name_is_conflict(app):
+    client = client_for(app, "admin")
+    assert client.post("/api/machines", json=MACHINE).status_code == 201
+    assert client.post("/api/machines", json=MACHINE).status_code == 409
+
+
+def decrypt_data(data):
     decryptor = Cipher(algorithms.AES(bytes.fromhex(KEY)), modes.CBC(bytes(16))).decryptor()
-    padded = decryptor.update(base64.b64decode(sent["data"])) + decryptor.finalize()
+    padded = decryptor.update(base64.b64decode(data)) + decryptor.finalize()
     unpadder = padding.PKCS7(128).unpadder()
     plain = unpadder.update(padded) + unpadder.finalize()
     signature, payload = plain[:32], plain[32:]
     assert signature == hmac.new(bytes.fromhex(KEY), payload, hashlib.sha256).digest()
-    parameters = json.loads(payload)["connections"]["Main"]["parameters"]
-    assert parameters["password"] == "s3cret" and parameters["username"] == "typed"
+    return json.loads(payload)
 
-    assert client.get("/api/status").json() == [{"id": 1, "online": False}]
+
+def test_token_builds_parameters_per_protocol(app, monkeypatch):
+    sent = []
+    monkeypatch.setattr(guac_token, "request_token", lambda url, data: sent.append(data) or "TOKEN")
+    client_for(app, "admin").post("/api/machines", json=MACHINE)
+    client = client_for(app, "user")
+
+    rdp = client.post("/api/machines/1/token", json={"protocol": "rdp"})
+    assert rdp.json() == {"token": "TOKEN", "data_source": "json", "connection_id": "main-rdp"}
+    ssh = client.post("/api/machines/1/token", json={"protocol": "ssh"})
+    assert ssh.json()["connection_id"] == "main-ssh"
+
+    rdp_params = decrypt_data(sent[0])["connections"]["main-rdp"]["parameters"]
+    assert rdp_params.items() >= {
+        "hostname": "127.0.0.1", "port": "1", "username": "itdice", "password": "s3cret",  # 공통 계정을 쓴다
+        "disable-gfx": "true", "security": "any",
+        "wol-send-packet": "true", "wol-mac-addr": "B4:2E:99:31:39:5C", "wol-wait-time": "0",
+    }.items()
+    assert "width" not in rdp_params and "private-key" not in rdp_params
+
+    ssh_params = decrypt_data(sent[1])["connections"]["main-ssh"]["parameters"]
+    assert ssh_params["username"] == "ops" and ssh_params["password"] == "s3cret"  # SSH는 계정만 따로
+    assert ssh_params["private-key"] == "KEY-BODY" and ssh_params["port"] == "2"
+    assert decrypt_data(sent[1])["username"] == "user"
+
+
+def test_token_prompt_overrides_and_disabled_protocol(app, monkeypatch):
+    sent = []
+    monkeypatch.setattr(guac_token, "request_token", lambda url, data: sent.append(data) or "TOKEN")
+    client = client_for(app, "admin")
+    client.post("/api/machines", json=MACHINE | {"ssh": None, "wol": None})
+
+    typed = client.post("/api/machines/1/token", json={"protocol": "rdp", "username": "typed", "password": "typed-pw"})
+    assert typed.status_code == 200
+    params = decrypt_data(sent[0])["connections"]["main-rdp"]["parameters"]
+    assert params["username"] == "typed" and params["password"] == "typed-pw"
+    assert not any(k.startswith("wol") for k in params)
+
+    assert client.post("/api/machines/1/token", json={"protocol": "ssh"}).status_code == 404
+
+
+def test_status_and_last_connected(app, monkeypatch):
+    monkeypatch.setattr(guac_token, "request_token", lambda url, data: "TOKEN")
+    client_for(app, "admin").post("/api/machines", json=MACHINE)
+    client = client_for(app, "user")
+    assert client.get("/api/status").json() == [
+        {"id": 1, "online": False, "protocols": {"rdp": False, "ssh": False}}
+    ]
+    client.post("/api/machines/1/token", json={"protocol": "ssh"})
+    assert client.get("/api/machines").json()[0]["last_connected"].endswith("Z")
 
 
 @pytest.fixture

@@ -38,9 +38,14 @@ POST/PUT/DELETE에는 `X-RD-Request: 1` 헤더가 필요하다 (CSRF 방지).
 | 경로 | 권한 | 내용 |
 |---|---|---|
 | `POST /api/auth/login`, `/logout`, `GET /me` | - | 세션 쿠키 `rd_session` |
-| `GET /api/connections`, `GET /api/status` | 접속 | 목록, 전원 상태 |
-| `POST /api/connections/{id}/token` | 접속 | `/tunnel`에 쓸 토큰 |
-| `GET/POST/PUT/DELETE /api/connections[/{id}]` | 관리자 | PC 설정. 비밀값은 생략하면 유지, 빈 문자열이면 삭제 |
+| `GET /api/machines` | 접속 | 목록: 이름, 주소, 켜진 프로토콜, 마지막 접속 |
+| `GET /api/status` | 접속 | PC별 켜짐 여부와 프로토콜별 포트 상태 |
+| `POST /api/machines/{id}/token` | 접속 | `{protocol: rdp\|ssh, username?, password?}`로 `/tunnel`용 토큰 발급 |
+| `GET/POST/PUT/DELETE /api/machines[/{id}]` | 관리자 | PC 설정. 비밀값은 생략하면 유지, 빈 문자열이면 삭제 |
+
+PC 하나에 공통 정보(이름, 주소, 계정, WOL)와, 켠 프로토콜의 추가 정보(포트, 계정, SSH 키, 고급 파라미터)를 저장한다.
+끈 프로토콜은 설정과 비밀값을 남기지 않는다. 고급 파라미터는 허용 목록에 있는 것만 받는다(호스트 파일을 쓰는 옵션 제외).
+접속 화면 크기는 저장하지 않고 접속할 때 브라우저 크기를 쓴다.
 
 그룹 변경은 다음 로그인부터 적용된다 (세션 12시간).
 
@@ -58,6 +63,21 @@ guacd 1.6.0은 `wol-wait-time` > 0이면 TCP 접속 확인 후 실패할 때만 
 ## 임시 테스트 페이지
 `web/public/`의 `index.html`, `test.js`는 접속 검증용이다. 정식 SPA를 만들면 지운다.
 `guacamole-common.js`는 빌드할 때 Guacamole 웹앱에서 꺼낸다.
+
+## UI 요구사항 (2026-12-08, 테스트 후)
+1. **PC 단위 등록**: 목록은 PC 하나에 RDP, SSH 접속 버튼을 함께 보여준다. 등록할 때 공통 정보는 한 번 입력하고,
+   RDP/SSH를 켠 것에 대해서만 추가 값을 받는다.
+2. **접속 화면**: RDP, SSH 모두 브라우저 창에 꽉 차게 보인다.
+3. **클립보드**: 별도 입력칸 없이 복사/붙여넣기. 브라우저 권한이 막힐 때만 보조 패널을 연다.
+
+## UI 구성 (2026-12-19, itdice-design 적용)
+- **디자인 시스템**: `itdice-design` v1.2.0의 `dist/`를 복사해서 쓴다. 디자인 서버에 의존하지 않는다(이 서비스만 살아 있어도 보여야 한다).
+  `docs/adoption.md`가 적용 순서다.
+- **상단 메뉴**: 서비스 이름, 테마, 계정 메뉴만 둔다. 레일과 GNB는 없다. 다른 서비스로 가는 링크는 두지 않는다.
+- **접속 화면**: 평소엔 상단바 + 도구줄 + 화면. **창 가득**(몰입형)은 도구줄과 화면만 브라우저에 채우고, **전체 화면**은 디스플레이 전체를 덮는다.
+  몰입형은 IDS 1.2.0에 예외로 추가했다.
+- **화면**: 로그인, PC 목록(+연결 진행 단계), PC 추가·수정 Drawer(관리자), 접속 화면, 오류.
+  상세 페이지(개요, 접속 기록)와 일괄 선택은 뒤로 미뤘다.
 
 ## 할 일 (전환 시)
 - 게이트웨이 레포 `docs/router-dsm-setup.md` 포트 표에 guacd 포트 등록
