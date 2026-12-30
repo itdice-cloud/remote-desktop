@@ -1,0 +1,125 @@
+<!--
+File        : web/src/views/MachinesView.vue
+Description : PC 목록. PC 하나에 RDP, SSH 접속 버튼을 함께 보여주고 켜짐 여부를 주기적으로 갱신한다
+Created     : 2026-12-30
+Last Updated: 2026-12-30
+-->
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { api } from "../api";
+import { relativeTime } from "../time";
+import type { MachineStatus, MachineSummary, Protocol } from "../types";
+
+const STATUS_INTERVAL_MS = 5000;
+
+const machines = ref<MachineSummary[] | null>(null);
+const online = ref<Map<number, boolean> | null>(null);
+const failed = ref(false);
+const now = ref(Date.now());
+let timer: ReturnType<typeof setInterval> | undefined;
+
+const sorted = computed(() => [...(machines.value ?? [])].sort((a, b) => a.name.localeCompare(b.name, "ko")));
+const label: Record<Protocol, string> = { rdp: "RDP", ssh: "SSH" };
+
+async function loadStatus() {
+  try {
+    const list = await api<MachineStatus[]>("GET", "/status");
+    online.value = new Map(list.map((s) => [s.id, s.online]));
+  } catch {
+    /* 상태만 못 읽은 것이라 목록은 그대로 둔다 */
+  }
+  now.value = Date.now();
+}
+
+async function load() {
+  failed.value = false;
+  try {
+    machines.value = await api<MachineSummary[]>("GET", "/machines");
+  } catch {
+    failed.value = true;
+    return;
+  }
+  await loadStatus();
+}
+
+function stateOf(machine: MachineSummary): "unknown" | "on" | "off" {
+  if (!online.value) return "unknown";
+  return online.value.get(machine.id) ? "on" : "off";
+}
+
+onMounted(() => {
+  void load();
+  timer = setInterval(() => {
+    if (document.visibilityState === "visible" && machines.value) void loadStatus();
+  }, STATUS_INTERVAL_MS);
+});
+onBeforeUnmount(() => clearInterval(timer));
+</script>
+
+<template>
+  <div class="ids-pagehead">
+    <div>
+      <h1>원격 데스크톱</h1>
+      <p v-if="machines">PC {{ machines.length }}대</p>
+    </div>
+  </div>
+
+  <div v-if="failed" class="ids-alert ids-alert--err" role="alert">
+    <b>목록을 불러오지 못했어요</b>
+    <span>잠시 후 다시 시도해 주세요.</span>
+    <button class="ids-btn ids-btn--secondary ids-btn--sm" type="button" @click="load">다시 시도</button>
+  </div>
+
+  <div v-else-if="!machines" class="ids-loading" role="status">
+    <span class="ids-spinner" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>불러오는 중</span>
+  </div>
+
+  <div v-else-if="machines.length === 0" class="ids-card">
+    <div class="ids-empty">
+      <span class="ids-logo ids-logo--mark" aria-hidden="true"></span>
+      <b>등록된 PC가 없어요</b>
+      <span>관리자가 PC를 등록하면 여기에 표시돼요.</span>
+    </div>
+  </div>
+
+  <section v-else class="ids-card">
+    <div class="ids-scroll">
+      <table class="ids-table">
+        <thead>
+          <tr>
+            <th>이름</th>
+            <th>상태</th>
+            <th>주소</th>
+            <th>마지막 접속</th>
+            <th><span class="ids-sr">접속</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="machine in sorted" :key="machine.id">
+            <th scope="row">{{ machine.name }}</th>
+            <td>
+              <span class="ids-status">
+                <i class="ids-dot" :class="stateOf(machine) === 'on' ? 'ids-dot--ok' : 'ids-dot--off'" aria-hidden="true"></i>
+                {{ { unknown: "확인 중", on: "켜짐", off: "꺼짐" }[stateOf(machine)] }}
+              </span>
+              <div v-if="stateOf(machine) === 'off' && machine.wol" class="rd-hint">접속하면 깨워요</div>
+            </td>
+            <td class="ids-mono">{{ machine.hostname }}</td>
+            <td>{{ relativeTime(machine.last_connected, now) }}</td>
+            <td class="ids-table__actions">
+              <div class="rd-actions">
+                <router-link
+                  v-for="protocol in machine.protocols"
+                  :key="protocol"
+                  class="ids-btn ids-btn--secondary ids-btn--sm"
+                  :to="`/machines/${machine.id}/${protocol}`"
+                  :aria-label="`${machine.name} ${label[protocol]} 접속`"
+                >{{ label[protocol] }}</router-link>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</template>

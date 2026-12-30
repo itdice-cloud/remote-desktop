@@ -1,10 +1,12 @@
 <!--
-File        : web/vendor/itdice-design/VERSION.md
+File        : web/public/ids/VERSION.md
 Description : 복사해 온 itdice-design dist의 버전과 갱신 방법
 Created     : 2026-12-30
 Last Updated: 2026-12-30
 -->
 # itdice-design (복사본)
+
+`web/public/ids/`는 빌드 결과의 `/ids/`로 그대로 서빙된다.
 
 - 버전: **1.2.3** (itdice-design 저장소 `b4808be`)
 - 이 서비스는 디자인 서버(`design.itdice.net`)에 의존하지 않도록 `dist/`를 복사해서 쓴다. 직접 고치지 않는다.

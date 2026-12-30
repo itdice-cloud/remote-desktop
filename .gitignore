@@ -19,3 +19,7 @@ data/
 .venv/
 __pycache__/
 .pytest_cache/
+
+### Node ###
+node_modules/
+web/dist/

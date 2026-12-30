@@ -1,0 +1,12 @@
+/*
+ * File        : web/src/style.css
+ * Description : 이 서비스 전용 스타일. 색과 간격은 --ids-* 토큰만 쓴다
+ * Created     : 2026-12-30
+ * Last Updated: 2026-12-30
+ */
+.rd-hint { color: var(--ids-color-muted); font-size: var(--ids-text-xs); }
+.rd-actions { display: flex; flex-wrap: wrap; gap: var(--ids-space-2); justify-content: flex-end; }
+
+/* 내용이 짧아도 하단은 화면 맨 아래에 둔다 */
+.rd-page { display: flex; flex-direction: column; min-height: 100dvh; }
+.rd-page > main { flex: 1; }

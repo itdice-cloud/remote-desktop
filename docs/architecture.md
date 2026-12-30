@@ -60,9 +60,11 @@ guacd 1.6.0은 `wol-wait-time` > 0이면 TCP 접속 확인 후 실패할 때만 
 `guacamole-common-js`의 canvas는 `z-index: -1`이다. 배경색이 있는 컨테이너에는 `isolation: isolate`를 줘야 한다.
 없으면 RDP 화면이 배경 뒤에 가려 검게 보인다 (2026-12-08 확인).
 
-## 임시 테스트 페이지
-`web/public/`의 `index.html`, `test.js`는 접속 검증용이다. 정식 SPA를 만들면 지운다.
-`guacamole-common.js`는 빌드할 때 Guacamole 웹앱에서 꺼낸다.
+## 웹 UI 구현 상태 (Vue 3 + Vite + TS, `web/`)
+- 완료: 로그인, PC 목록(켜짐 상태 5초 갱신, RDP/SSH 버튼), 공통 상단바·하단, 세션 만료 시 로그인으로 이동
+- 미완: 접속 화면(`/machines/:id/:protocol`), 연결 진행(깨우기), PC 추가·수정 Drawer. 목록의 RDP/SSH 버튼은 접속 화면이 생기기 전까지 연결되지 않는다.
+- 빌드: `web/Dockerfile`이 node 이미지에서 `npm ci && npm run build` 후 nginx로 서빙한다. 로컬 확인은 `npm run typecheck`.
+- `guacamole-common.js`는 접속 화면을 만들 때 Dockerfile에 다시 넣는다.
 
 ## UI 요구사항 (2026-12-08, 테스트 후)
 1. **PC 단위 등록**: 목록은 PC 하나에 RDP, SSH 접속 버튼을 함께 보여준다. 등록할 때 공통 정보는 한 번 입력하고,
@@ -71,7 +73,7 @@ guacd 1.6.0은 `wol-wait-time` > 0이면 TCP 접속 확인 후 실패할 때만 
 3. **클립보드**: 별도 입력칸 없이 복사/붙여넣기. 브라우저 권한이 막힐 때만 보조 패널을 연다.
 
 ## UI 구성 (2026-12-19, itdice-design 적용)
-- **디자인 시스템**: `itdice-design` v1.2.3의 `dist/`를 `web/vendor/itdice-design/`에 복사해서 쓴다(버전과 갱신 방법은 그 폴더의 `VERSION.md`).
+- **디자인 시스템**: `itdice-design` v1.2.3의 `dist/`를 `web/public/ids/`에 복사해서 쓴다(버전과 갱신 방법은 그 폴더의 `VERSION.md`).
   디자인 서버에 의존하지 않는다(이 서비스만 살아 있어도 보여야 한다).
   `docs/adoption.md`가 적용 순서다.
 - **상단 메뉴**: 서비스 이름, 테마, 계정 메뉴만 둔다. 레일과 GNB는 없다. 다른 서비스로 가는 링크는 두지 않는다.
