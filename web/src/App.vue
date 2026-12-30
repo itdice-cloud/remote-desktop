@@ -19,6 +19,12 @@ watchEffect(() => document.getElementById("app")?.classList.toggle("ids-page", r
 
 <template>
   <router-view v-if="route.meta.bare" />
+  <template v-else-if="route.meta.viewer">
+    <a class="ids-skip" href="#main">본문 바로가기</a>
+    <AppTopbar />
+    <!-- 원격 화면은 상단바 아래를 가득 채우고, 하단은 두지 않는다 -->
+    <main id="main" class="ids-main rd-viewer-main"><router-view /></main>
+  </template>
   <div v-else class="rd-page">
     <a class="ids-skip" href="#main">본문 바로가기</a>
     <AppTopbar />

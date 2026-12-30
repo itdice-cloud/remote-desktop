@@ -201,7 +201,7 @@ def test_token_builds_parameters_per_protocol(app, monkeypatch):
     rdp_params = decrypt_data(sent[0])["connections"]["main-rdp"]["parameters"]
     assert rdp_params.items() >= {
         "hostname": "127.0.0.1", "port": "1", "username": "itdice", "password": "s3cret",  # 공통 계정을 쓴다
-        "disable-gfx": "true", "security": "any",
+        "disable-gfx": "true", "security": "any", "resize-method": "display-update",
         "wol-send-packet": "true", "wol-mac-addr": "B4:2E:99:31:39:5C", "wol-wait-time": "0",
     }.items()
     assert "width" not in rdp_params and "private-key" not in rdp_params

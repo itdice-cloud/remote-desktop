@@ -12,5 +12,6 @@ const backend = process.env.RD_BACKEND ?? "http://127.0.0.1:18080";
 export default defineConfig({
   plugins: [vue()],
   define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? "dev") },
-  server: { proxy: { "/api": backend, "/tunnel": { target: backend, ws: true } } },
+  // guacamole-common.js는 빌드할 때 Guacamole 웹앱에서 꺼내므로 개발 서버에서는 테스트 스택에서 받는다
+  server: { proxy: { "/api": backend, "/guacamole-common.js": backend, "/tunnel": { target: backend, ws: true } } },
 });

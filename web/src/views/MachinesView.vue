@@ -88,7 +88,7 @@ onBeforeUnmount(() => clearInterval(timer));
         <thead>
           <tr>
             <th>이름</th>
-            <th>상태</th>
+            <th class="rd-col-state">상태</th>
             <th>주소</th>
             <th>마지막 접속</th>
             <th><span class="ids-sr">접속</span></th>
@@ -97,12 +97,13 @@ onBeforeUnmount(() => clearInterval(timer));
         <tbody>
           <tr v-for="machine in sorted" :key="machine.id">
             <th scope="row">{{ machine.name }}</th>
-            <td>
+            <td class="rd-state">
               <span class="ids-status">
                 <i class="ids-dot" :class="stateOf(machine) === 'on' ? 'ids-dot--ok' : 'ids-dot--off'" aria-hidden="true"></i>
                 {{ { unknown: "확인 중", on: "켜짐", off: "꺼짐" }[stateOf(machine)] }}
               </span>
-              <div v-if="stateOf(machine) === 'off' && machine.wol" class="rd-hint">접속하면 깨워요</div>
+              <!-- 같은 줄에 붙이고 줄바꿈하지 않아서, 나타나도 행 높이가 변하지 않는다 -->
+              <span v-if="machine.wol && stateOf(machine) === 'off'" class="rd-hint">· 접속하면 깨워요</span>
             </td>
             <td class="ids-mono">{{ machine.hostname }}</td>
             <td>{{ relativeTime(machine.last_connected, now) }}</td>

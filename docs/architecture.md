@@ -61,10 +61,16 @@ guacd 1.6.0은 `wol-wait-time` > 0이면 TCP 접속 확인 후 실패할 때만 
 없으면 RDP 화면이 배경 뒤에 가려 검게 보인다 (2026-12-08 확인).
 
 ## 웹 UI 구현 상태 (Vue 3 + Vite + TS, `web/`)
-- 완료: 로그인, PC 목록(켜짐 상태 5초 갱신, RDP/SSH 버튼), 공통 상단바·하단, 세션 만료 시 로그인으로 이동
-- 미완: 접속 화면(`/machines/:id/:protocol`), 연결 진행(깨우기), PC 추가·수정 Drawer. 목록의 RDP/SSH 버튼은 접속 화면이 생기기 전까지 연결되지 않는다.
-- 빌드: `web/Dockerfile`이 node 이미지에서 `npm ci && npm run build` 후 nginx로 서빙한다. 로컬 확인은 `npm run typecheck`.
-- `guacamole-common.js`는 접속 화면을 만들 때 Dockerfile에 다시 넣는다.
+- 완료: 로그인, PC 목록, 접속 화면(꺼진 PC 깨우기 → 부팅 대기 → 자동 접속, 창 가득, 전체 화면, 클립보드, 연결 끊기 확인), 공통 상단바·하단
+- 미완: PC 추가·수정 Drawer(관리자). 지금은 API로만 등록한다.
+- **접속 화면 동작**: 켜진 PC는 바로 접속한다. 꺼져 있고 WOL이 있으면 접속을 한 번 시도해 guacd가 WOL 패킷을 보내게 하고,
+  `/api/status`로 포트가 열릴 때까지(최대 2분) 기다린 뒤 다시 접속한다. 단계는 IDS `ids-steps`로 보여준다.
+- **크기**: 접속할 때 화면 영역 크기를 보낸다. 창 크기가 바뀌면 SSH는 터미널이 따라 늘어나는 것을 확인했다(27행 → 30행).
+  RDP는 `resize-method=display-update`를 기본으로 넣었고, 서버(xrdp 0.9.24)가 따라오지 못하면 화면을 영역에 맞게 줄여 보여준다. **RDP는 실제 PC로 확인 전**이다.
+- **클립보드**: 화면에 포커스가 올 때 이 PC의 클립보드를 읽어 원격으로 보내고, 원격에서 복사한 글자는 이 PC의 클립보드에 넣는다.
+  브라우저가 권한을 주지 않으면 한 번 알리고 도구줄의 클립보드 Drawer(보내기/복사)를 쓴다.
+- 빌드: `web/Dockerfile`이 node 이미지에서 `npm ci && npm run build` 후 nginx로 서빙하고, `guacamole-common.js`는 Guacamole 웹앱에서 꺼내 같이 둔다. 로컬 확인은 `npm run typecheck`.
+- 저장한 계정이 없는 SSH는 guacd가 터미널 안에서 "Login as:"로 물어본다. RDP는 계정이 없으면 실패하므로 저장해 둬야 한다(접속할 때 입력받는 화면은 아직 없다).
 
 ## UI 요구사항 (2026-12-08, 테스트 후)
 1. **PC 단위 등록**: 목록은 PC 하나에 RDP, SSH 접속 버튼을 함께 보여준다. 등록할 때 공통 정보는 한 번 입력하고,

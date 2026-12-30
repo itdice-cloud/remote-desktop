@@ -29,7 +29,10 @@ DEFAULT_PORTS = {"rdp": 3389, "ssh": 22}
 # 화면 크기는 접속할 때 브라우저가 정한다. wol-wait-time은 항상 0:
 # guacd 1.6.0은 0보다 크면 접속 확인이 거짓 성공해서 WOL 패킷을 보내지 않는다 (docs/architecture.md)
 GUAC_DEFAULTS = {
-    "rdp": {"security": "any", "ignore-cert": "true", "disable-auth": "true", "disable-gfx": "true"},
+    "rdp": {
+        "security": "any", "ignore-cert": "true", "disable-auth": "true", "disable-gfx": "true",
+        "resize-method": "display-update",
+    },
     "ssh": {"font-name": "Hack Nerd Font Mono", "font-size": "14", "scrollback": "1024"},
 }
 

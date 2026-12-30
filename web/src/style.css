@@ -10,3 +10,14 @@
 /* 내용이 짧아도 하단은 화면 맨 아래에 둔다 */
 .rd-page { display: flex; flex-direction: column; min-height: 100dvh; }
 .rd-page > main { flex: 1; }
+
+/* 상태 칸은 한 줄로 두고 폭을 고정해서, 글자가 바뀌어도 표가 움직이지 않는다 */
+.rd-state { white-space: nowrap; }
+.rd-col-state { width: 14rem; }
+.rd-state .rd-hint { margin-left: var(--ids-space-2); }
+
+/* 접속 화면: 상단바 아래를 가득 채운다. 창 가득(몰입형)이면 상단바가 사라지므로 창 전체를 쓴다 */
+.rd-viewer-main { max-width: none; height: calc(100dvh - var(--ids-size-topbar)); min-height: 0; padding: 0 12px 12px; }
+html[data-ids-immersive] .rd-viewer-main { height: 100dvh; padding: 8px; }
+.rd-screen { line-height: 0; }
+.rd-overlay { width: min(100%, 28rem); color: var(--ids-color-fg); }
