@@ -27,8 +27,9 @@
 /* 고정 해상도를 원래 크기로 보여줄 때: 영역보다 크면 스크롤한다 (safe center: 넘칠 때는 왼쪽·위쪽부터 보이게) */
 .ids-viewer.rd-actual { overflow: auto; place-items: safe center; }
 
-/* 계정 메뉴: 이름과 이메일이 들어가므로 폭을 넓히고, 긴 글자는 줄을 바꿔서 잘리지 않게 한다 */
-.rd-account-menu { min-width: 240px; max-width: min(320px, calc(100vw - 16px)); }
+/* 계정 메뉴: 폭을 고정한다. IDS는 메뉴를 열 때의 폭으로 위치를 잡는데, 내용에 따라 폭이 열린 뒤에 늘어나면
+   오른쪽으로 밀려 화면 가장자리에서 잘린다(긴 이메일). 긴 글자는 줄을 바꿔서 보여준다 */
+.rd-account-menu { width: 280px; max-width: calc(100vw - 16px); }
 .rd-account-head { flex-direction: column; align-items: flex-start; gap: 2px; overflow-wrap: anywhere; }
 .rd-account-head:hover { background: none; }
 .rd-badge-gap { margin-left: var(--ids-space-1); }
