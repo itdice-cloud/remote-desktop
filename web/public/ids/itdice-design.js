@@ -1,4 +1,4 @@
-/*! itdice-design v1.3.2 | 생성 파일: scripts/build.py. 직접 고치지 않는다 */
+/*! itdice-design v1.3.3 | 생성 파일: scripts/build.py. 직접 고치지 않는다 */
 /*
  * File        : src/js/itdice-design.js
  * Description : 선택 동작. 의존성 없음. CSS만 써도 화면은 정상이다.

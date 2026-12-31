@@ -16,8 +16,8 @@
 .rd-col-state { width: 14rem; }
 .rd-state .rd-hint { margin-left: var(--ids-space-2); }
 
-/* 접속 화면: 상단바 아래를 가득 채운다. 창 가득(몰입형)이면 상단바가 사라지므로 창 전체를 쓴다 */
+/* 접속 화면: 상단바 아래를 가득 채운다. 창 가득(몰입형)이면 상단바가 사라지므로 창 전체를 여백 없이 쓴다(IDS 1.3.3) */
 .rd-viewer-main { max-width: none; height: calc(100dvh - var(--ids-size-topbar)); min-height: 0; padding: 0 12px 12px; }
-html[data-ids-immersive] .rd-viewer-main { height: 100dvh; padding: 8px; }
+html[data-ids-immersive] .rd-viewer-main { height: 100dvh; padding: 0; }
 .rd-screen { line-height: 0; }
 .rd-overlay { width: min(100%, 28rem); color: var(--ids-color-fg); }
