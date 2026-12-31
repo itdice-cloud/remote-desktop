@@ -1,4 +1,4 @@
-/*! itdice-design v1.2.3 | 생성 파일: scripts/build.py. 직접 고치지 않는다 */
+/*! itdice-design v1.3.0 | 생성 파일: scripts/build.py. 직접 고치지 않는다 */
 /*
  * File        : src/js/itdice-design.js
  * Description : 선택 동작. 의존성 없음. CSS만 써도 화면은 정상이다.
@@ -7,9 +7,9 @@
  *               Ctrl K 검색, canvas.ids-plexus,
  *               IDS.toast(), IDS.confirm(), IDS.setProgress(), IDS.syncSelection(), IDS.lineChart(), IDS.columnChart()
  *               탭(role=tablist), data-ids-reveal / -step / -count / -sort / -select / -fullscreen, 파일 끌어다 놓기, Drawer
- *               data-ids-immersive-toggle(몰입형), IDS.setImmersive()
+ *               data-ids-immersive-toggle(몰입형), IDS.setImmersive(), data-ids-autohide-toggle(도구줄 자동 숨김)
  * Created     : 2026-12-08
- * Last Updated: 2026-12-30
+ * Last Updated: 2026-12-31
  */
 (function () {
   "use strict";
@@ -466,6 +466,86 @@
     if (e.target.closest("[data-ids-immersive-toggle]")) setImmersive(!root.hasAttribute("data-ids-immersive"));
   });
 
+  /* ---------- 도구줄 자동 숨김 ---------- */
+  const AUTOHIDE_KEY = "ids-autohide";
+  const EDGE = 24;          // 작업 영역 위쪽에서 이만큼(px) 안으로 마우스가 들어오면 도구줄이 내려온다
+  const HIDE_DELAY = 800;   // 마우스가 벗어난 뒤 접히기까지(ms)
+  const TOUCH_HIDE = 4000;  // 터치는 마우스처럼 벗어나는 일이 없으므로 위쪽을 누른 뒤 이 시간이 지나면 접는다(ms)
+  const PEEK_TIME = 2200;   // 켠 직후, 몰입형·전체 화면에 들어간 직후에 위치를 알리려고 잠깐 보여 준다(ms)
+  const hideTimers = new WeakMap();
+  /* 도구줄을 펼쳐 두는 포커스는 Tab 키로 온 것만이다. 마우스로 버튼을 눌러도 포커스는 남는데, 그걸로 계속 펼쳐 두면 접히지 않는다 */
+  let keyboardFocus = false;
+  document.addEventListener("keydown", function (e) { if (e.key === "Tab") keyboardFocus = true; }, true);
+  document.addEventListener("pointerdown", function () { keyboardFocus = false; }, true);
+  function keyboardInside(bar) { return keyboardFocus && bar.contains(document.activeElement); }
+
+  function savedAutohide() { try { return localStorage.getItem(AUTOHIDE_KEY) === "1"; } catch (e) { return false; } }
+  function inImmersiveMode(stage) { return root.hasAttribute("data-ids-immersive") || document.fullscreenElement === stage; }
+
+  function setToolbarOpen(stage, open) {
+    clearTimeout(hideTimers.get(stage));
+    hideTimers.delete(stage);
+    stage.toggleAttribute("data-ids-toolbar-open", open);
+  }
+  /* 이미 접기를 예약했으면 그대로 둔다. 마우스가 움직일 때마다 미뤄지면 영영 안 접힌다 */
+  function scheduleHide(stage, delay) {
+    if (hideTimers.has(stage)) return;
+    hideTimers.set(stage, setTimeout(function () {
+      hideTimers.delete(stage);
+      const bar = stage.querySelector(":scope > .ids-toolbar");
+      if (bar && (bar.matches(":hover") || keyboardInside(bar))) return;   // 쓰는 중이면 둔다
+      stage.removeAttribute("data-ids-toolbar-open");
+    }, delay));
+  }
+
+  /* 버튼 상태와 열림 상태를 현재 모드(몰입형·전체 화면)에 맞춘다 */
+  function syncAutohide() {
+    document.querySelectorAll(".ids-stage").forEach(function (stage) {
+      const toggle = stage.querySelector("[data-ids-autohide-toggle]");
+      if (!toggle) return;
+      if (!stage.hasAttribute("data-ids-autohide-ready")) {     // 처음 한 번: 저장해 둔 선택을 적용한다
+        stage.setAttribute("data-ids-autohide-ready", "");
+        stage.toggleAttribute("data-ids-autohide", savedAutohide());
+      }
+      const on = stage.hasAttribute("data-ids-autohide"), mode = inImmersiveMode(stage);
+      toggle.disabled = !mode;                                   // 도구줄을 접는 것은 두 모드에서만 의미가 있다
+      toggle.setAttribute("aria-pressed", String(on));
+      toggle.setAttribute("aria-label", on ? "도구줄 항상 표시" : "도구줄 자동 숨김");
+      if (on && mode) { setToolbarOpen(stage, true); scheduleHide(stage, PEEK_TIME); }
+      else setToolbarOpen(stage, false);
+    });
+  }
+  document.addEventListener("click", function (e) {
+    const toggle = e.target.closest("[data-ids-autohide-toggle]");
+    const stage = toggle && !toggle.disabled && toggle.closest(".ids-stage");
+    if (!stage) return;
+    const on = !stage.hasAttribute("data-ids-autohide");
+    stage.toggleAttribute("data-ids-autohide", on);
+    try { localStorage.setItem(AUTOHIDE_KEY, on ? "1" : "0"); } catch (err) { /* 저장 불가 환경 */ }
+    syncAutohide();
+  });
+  function onStagePointer(e) {
+    const stage = e.target.closest && e.target.closest(".ids-stage[data-ids-autohide]");
+    if (!stage || !inImmersiveMode(stage)) return;
+    if (e.clientY - stage.getBoundingClientRect().top <= EDGE || e.target.closest(".ids-toolbar")) {
+      setToolbarOpen(stage, true);
+      if (e.pointerType === "touch" || e.pointerType === "pen") scheduleHide(stage, TOUCH_HIDE);
+    } else if (stage.hasAttribute("data-ids-toolbar-open")) scheduleHide(stage, HIDE_DELAY);
+  }
+  document.addEventListener("pointermove", onStagePointer, { passive: true });
+  document.addEventListener("pointerdown", onStagePointer, { passive: true });   // 마우스가 없는 터치 화면에서도 위쪽을 누르면 내려온다
+  /* 키보드로 도구줄에 들어오면 펼치고, 나가면 접는다 */
+  document.addEventListener("focusin", function (e) {
+    const stage = e.target.closest && e.target.closest(".ids-stage[data-ids-autohide]");
+    if (stage && keyboardFocus && inImmersiveMode(stage) && e.target.closest(".ids-toolbar")) setToolbarOpen(stage, true);
+  });
+  document.addEventListener("focusout", function (e) {
+    const stage = e.target.closest && e.target.closest(".ids-stage[data-ids-autohide]");
+    if (stage && inImmersiveMode(stage) && e.target.closest(".ids-toolbar") && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".ids-toolbar"))) scheduleHide(stage, HIDE_DELAY);
+  });
+  document.addEventListener("fullscreenchange", syncAutohide);
+  document.addEventListener("ids-immersive-change", syncAutohide);
+
   /* ---------- 차트 ---------- */
   const NS = "http://www.w3.org/2000/svg";
   function el(tag, cls, text) {
@@ -653,6 +733,7 @@
   function init() {
     document.querySelectorAll("canvas.ids-plexus").forEach(plexus);
     initTabs();
+    syncAutohide();
     document.querySelectorAll("[data-ids-count]").forEach(function (a) { const max = Number(a.dataset.idsCount); if (max > 0) a.maxLength = max; updateCount(a); });
     if (mac) document.querySelectorAll(".ids-search kbd").forEach(function (k) { k.textContent = "⌘ K"; });
   }

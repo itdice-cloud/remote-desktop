@@ -332,6 +332,15 @@ onBeforeUnmount(() => {
           aria-pressed="false"
           data-ids-fullscreen="#stage"
         ><i class="ids-icon ids-icon--maximize" aria-hidden="true"></i></button>
+        <!-- 창 가득·전체 화면에서만 켜진다. IDS가 비활성화와 상태를 처리하므로 처음에는 disabled로 둔다 -->
+        <button
+          class="ids-btn ids-btn--ghost ids-btn--icon ids-btn--sm"
+          type="button"
+          aria-label="도구줄 자동 숨김"
+          aria-pressed="false"
+          data-ids-autohide-toggle
+          disabled
+        ><i class="ids-icon ids-icon--toolbar-hide" aria-hidden="true"></i></button>
       </div>
       <span class="ids-toolbar__sep" aria-hidden="true"></span>
       <button class="ids-btn ids-btn--danger ids-btn--sm" type="button" @click="leave">{{ connected ? "연결 끊기" : phase === "failed" ? "닫기" : "취소" }}</button>
