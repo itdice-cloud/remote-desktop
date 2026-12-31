@@ -28,6 +28,9 @@ api는 화면 스트림 경로에 없다.
   Synology LDAP 그룹은 `memberUid`와 `member`를 모두 채운다 (2026-12-07 확인).
 - **바인드 계정**: `uid=remote.desktop` (권한 그룹 없는 전용 계정). 비밀번호는 서버 `.env`에만 둔다.
   `Directory Clients` 그룹에 넣지 않는다. 넣으면 다른 사용자의 NT 해시가 읽힌다 (2026-12-07 확인, 점검: `uv run python -m app.ldap_acl_check`).
+- **사용자 정보**: 로그인할 때 LDAP의 `displayName`(없으면 `cn`), `mail`, `employeeNumber`와 소속 그룹을 가져와 `profiles` 테이블에 저장하고 마이페이지에 보여준다. 수정은 계정 서버에서 한다.
+  값이 비어 있으면 "등록되지 않았어요"로 보인다. 이 기능 이전에 만든 세션은 프로필이 없어서 다시 로그인하면 채워진다.
+- **SSO 자리**: 로그인 화면에 "IT DICE SSO로 계속" 버튼이 있고 누르면 "준비 중" 알림만 뜬다(`LoginView.vue`의 `TODO(SSO)`). Authentik을 구축하면 OIDC로 연결하고 알림은 지운다.
 - **PC 설정**: Web UI에서 추가/수정/삭제한다. 저장은 api의 SQLite, 비밀번호와 키는 `.env`의 키로 암호화하고 API 응답으로 돌려주지 않는다.
 - **클립보드**: 복사/붙여넣기를 허용한다. 새 UI에서 지원한다.
 - **403 금지**: 인증/권한 실패는 모두 401. 관리자 권한 부족은 `{"detail":"admin_required"}`로 구분한다.
@@ -37,7 +40,7 @@ POST/PUT/DELETE에는 `X-RD-Request: 1` 헤더가 필요하다 (CSRF 방지).
 
 | 경로 | 권한 | 내용 |
 |---|---|---|
-| `POST /api/auth/login`, `/logout`, `GET /me` | - | 세션 쿠키 `rd_session` |
+| `POST /api/auth/login`, `/logout`, `GET /me` | - | 세션 쿠키 `rd_session`. 로그인과 `/me` 응답에는 이름, 이메일, 사번, 그룹이 들어 있다 |
 | `GET /api/machines` | 접속 | 목록: 이름, 주소, 켜진 프로토콜, 마지막 접속 |
 | `GET /api/status` | 접속 | PC별 켜짐 여부와 프로토콜별 포트 상태 |
 | `POST /api/machines/{id}/token` | 접속 | `{protocol: rdp\|ssh, username?, password?}`로 `/tunnel`용 토큰 발급. 고정 해상도면 `fixed_size: {width, height, fit}`를 함께 준다 |

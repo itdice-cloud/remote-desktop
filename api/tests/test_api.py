@@ -19,7 +19,7 @@ from app import guac_token
 from app.auth.base import Identity
 from app.auth.ldap import LdapProvider
 from app.config import Settings
-from app.db import Machine
+from app.db import Machine, UserProfile
 from app.main import create_app
 
 KEY = "0123456789abcdef0123456789abcdef"
@@ -44,7 +44,7 @@ MACHINE = {
 class FakeProvider:
     def authenticate(self, username, password):
         if username in USERS and password == "pw":
-            return Identity(username, USERS[username])
+            return Identity(username, USERS[username], email=f"{username}@example.com", display_name=username.title(), employee_number="1001")
         return None
 
 
@@ -106,6 +106,25 @@ def test_csrf_header_required(app):
     client = client_for(app, "admin")
     del client.headers["X-RD-Request"]
     assert client.post("/api/machines", json=MACHINE).status_code == 400
+
+
+def test_me_returns_profile_from_login(app):
+    client = client_for(app, "admin")
+    me = client.get("/api/auth/me").json()
+    assert me == {
+        "username": "admin", "is_admin": True, "display_name": "Admin", "email": "admin@example.com",
+        "employee_number": "1001", "groups": ["administrators", "remote"],
+    }
+
+
+def test_me_without_profile_is_empty(app):
+    # 프로필 저장 기능 이전에 만든 세션은 프로필이 없다
+    client = client_for(app, "user")
+    with app.state.sessions() as db:
+        db.delete(db.get(UserProfile, "user"))
+        db.commit()
+    me = client.get("/api/auth/me").json()
+    assert me["username"] == "user" and me["email"] == "" and me["groups"] == []
 
 
 def test_logout_ends_session(app):
@@ -283,7 +302,10 @@ def ldap_provider(tmp_path):
     base = "dc=itdice,dc=net"
     entries = {
         f"cn=svc,{base}": {"userPassword": "svc", "objectClass": "person"},
-        f"uid=alice,cn=users,{base}": {"uid": "alice", "userPassword": "pw", "objectClass": "inetOrgPerson"},
+        f"uid=alice,cn=users,{base}": {
+            "uid": "alice", "userPassword": "pw", "objectClass": "inetOrgPerson", "cn": "Alice Kim",
+            "mail": "alice@itdice.net", "displayName": "앨리스", "employeeNumber": "20260001",
+        },
         f"cn=remote,cn=groups,{base}": {"cn": "remote", "memberUid": ["alice"], "objectClass": "posixGroup"},
         f"cn=administrators,cn=groups,{base}": {
             "cn": "administrators",
@@ -307,6 +329,7 @@ def ldap_provider(tmp_path):
 def test_ldap_groups(ldap_provider):
     identity = ldap_provider.authenticate("alice", "pw")
     assert identity.groups == {"remote", "administrators"}
+    assert (identity.email, identity.display_name, identity.employee_number) == ("alice@itdice.net", "앨리스", "20260001")
 
 
 @pytest.mark.parametrize("username,password", [("alice", "bad"), ("alice", ""), ("*", "pw"), ("bob", "pw")])

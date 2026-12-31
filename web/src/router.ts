@@ -9,6 +9,7 @@ import { setUnauthorizedHandler } from "./api";
 import { loadSession, session } from "./session";
 import LoginView from "./views/LoginView.vue";
 import MachinesView from "./views/MachinesView.vue";
+import MeView from "./views/MeView.vue";
 import NotFoundView from "./views/NotFoundView.vue";
 import ViewerView from "./views/ViewerView.vue";
 
@@ -18,6 +19,7 @@ export const router = createRouter({
     { path: "/", redirect: "/machines" },
     { path: "/login", component: LoginView, meta: { title: "로그인", public: true, bare: true } },
     { path: "/machines", component: MachinesView, meta: { title: "원격 데스크톱" } },
+    { path: "/me", component: MeView, meta: { title: "마이페이지" } },
     { path: "/machines/:id(\\d+)/:protocol(rdp|ssh)", component: ViewerView, meta: { title: "원격 화면", viewer: true } },
     { path: "/:rest(.*)*", component: NotFoundView, meta: { title: "찾을 수 없어요" } },
   ],

@@ -30,3 +30,12 @@ html[data-ids-immersive] .rd-viewer-main { height: 100dvh; padding: 0; }
 
 /* 고정 해상도를 원래 크기로 보여줄 때: 영역보다 크면 스크롤한다 (safe center: 넘칠 때는 왼쪽·위쪽부터 보이게) */
 .ids-viewer.rd-actual { overflow: auto; place-items: safe center; }
+
+/* 계정 메뉴: 이름과 이메일이 들어가므로 폭을 넓히고, 긴 글자는 줄을 바꿔서 잘리지 않게 한다 */
+.rd-account-menu { min-width: 240px; max-width: min(320px, calc(100vw - 16px)); }
+.rd-account-head { flex-direction: column; align-items: flex-start; gap: 2px; overflow-wrap: anywhere; }
+.rd-account-head:hover { background: none; }
+.rd-badge-gap { margin-left: var(--ids-space-1); }
+.rd-badge-gap:first-child { margin-left: 0; }
+.rd-note { padding: var(--ids-space-3) var(--ids-space-4); font-size: var(--ids-text-xs); }
+.rd-profile th { width: 9rem; }

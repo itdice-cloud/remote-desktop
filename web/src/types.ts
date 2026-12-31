@@ -9,6 +9,11 @@ export type Protocol = "rdp" | "ssh";
 export interface Me {
   username: string;
   is_admin: boolean;
+  /** 로그인할 때 LDAP에서 가져온 정보. 없으면 빈 값 */
+  display_name: string;
+  email: string;
+  employee_number: string;
+  groups: string[];
 }
 
 export interface MachineSummary {

@@ -11,6 +11,7 @@ import { logout, session } from "../session";
 
 const router = useRouter();
 const initials = computed(() => (session.user?.username ?? "").slice(0, 2).toUpperCase());
+const shownName = computed(() => session.user?.display_name || session.user?.username || "");
 
 async function signOut() {
   try {
@@ -33,9 +34,14 @@ async function signOut() {
       </button>
       <button class="ids-avatar" type="button" popovertarget="user-menu" aria-label="계정 메뉴">{{ initials }}</button>
     </div>
-    <div id="user-menu" class="ids-menu" popover>
-      <span class="ids-muted ids-mono" style="padding: 6px 12px">{{ session.user?.username }}</span>
+    <div id="user-menu" class="ids-menu rd-account-menu" popover>
+      <div class="rd-account-head">
+        <b>{{ shownName }}</b>
+        <span v-if="session.user?.email" class="ids-muted">{{ session.user.email }}</span>
+        <span v-else class="ids-muted ids-mono">{{ session.user?.username }}</span>
+      </div>
       <hr />
+      <router-link to="/me"><i class="ids-icon ids-icon--user" aria-hidden="true"></i>마이페이지</router-link>
       <button type="button" @click="signOut"><i class="ids-icon ids-icon--power" aria-hidden="true"></i>로그아웃</button>
     </div>
   </header>

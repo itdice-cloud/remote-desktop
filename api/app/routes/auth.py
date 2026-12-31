@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete
 
 from app.auth.base import AuthUnavailable
-from app.db import LoginSession, now
+from app.db import LoginSession, UserProfile, now
 from app.deps import COOKIE, Config, Db, User, audit, client_ip, hash_token, require_app_header
 
 router = APIRouter(prefix="/api/auth")
@@ -44,8 +44,17 @@ class LoginBody(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
-def _user(session: LoginSession) -> dict:
-    return {"username": session.username, "is_admin": session.is_admin}
+def _user(session: LoginSession, db=None) -> dict:
+    profile = db.get(UserProfile, session.username) if db is not None else None
+    return {
+        "username": session.username,
+        "is_admin": session.is_admin,
+        # 프로필이 없으면(이 기능 이전에 만든 세션) 빈 값. 다시 로그인하면 채워진다
+        "display_name": profile.display_name if profile else "",
+        "email": profile.email if profile else "",
+        "employee_number": profile.employee_number if profile else "",
+        "groups": profile.groups if profile else [],
+    }
 
 
 @router.post("/login", dependencies=[Depends(require_app_header)])
@@ -74,6 +83,16 @@ def login(body: LoginBody, request: Request, response: Response, db: Db, setting
         expires_at=now() + timedelta(hours=settings.session_hours),
     )
     db.add(session)
+    db.merge(
+        UserProfile(
+            username=identity.username,
+            display_name=identity.display_name,
+            email=identity.email,
+            employee_number=identity.employee_number,
+            groups=sorted(identity.groups),
+            updated_at=now(),
+        )
+    )
     audit(db, request, identity.username, "login")
     response.set_cookie(
         COOKIE,
@@ -83,7 +102,8 @@ def login(body: LoginBody, request: Request, response: Response, db: Db, setting
         secure=settings.cookie_secure,
         samesite="lax",
     )
-    return _user(session)
+    db.flush()
+    return _user(session, db)
 
 
 @router.post("/logout", dependencies=[Depends(require_app_header)])
@@ -95,5 +115,5 @@ def logout(request: Request, response: Response, db: Db, user: User):
 
 
 @router.get("/me")
-def me(user: User):
-    return _user(user)
+def me(user: User, db: Db):
+    return _user(user, db)

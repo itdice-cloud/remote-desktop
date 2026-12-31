@@ -20,6 +20,11 @@ const failure = ref<{ title: string; text: string } | null>(null);
 const plexus = ref<HTMLCanvasElement | null>(null);
 const reveal = ref(false);
 
+// TODO(SSO): Authentik을 구축하면 이 버튼을 OIDC 로그인으로 연결하고 이 안내는 지운다
+function ssoNotReady() {
+  window.IDS?.toast("SSO 로그인은 아직 준비 중이에요", { tone: "info" });
+}
+
 onMounted(() => {
   if (plexus.value) window.IDS?.plexus(plexus.value);
 });
@@ -92,6 +97,10 @@ async function submit() {
       </div>
       <button class="ids-btn ids-btn--primary ids-btn--lg ids-btn--block" :aria-busy="busy">
         <span v-if="busy" class="ids-spinner" aria-hidden="true"><i></i><i></i><i></i><i></i></span>로그인
+      </button>
+      <div class="ids-divider">또는</div>
+      <button class="ids-btn ids-btn--secondary ids-btn--lg ids-btn--block" type="button" @click="ssoNotReady">
+        <i class="ids-icon ids-icon--key" aria-hidden="true"></i>IT DICE SSO로 계속
       </button>
       <p class="ids-muted">접속 권한이 필요하면 관리자에게 요청해 주세요.</p>
     </form>

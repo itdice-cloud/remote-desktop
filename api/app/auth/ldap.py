@@ -41,7 +41,11 @@ class LdapProvider:
             if not service.bind():
                 raise AuthUnavailable("service bind failed")
             try:
-                service.search(s.ldap_base_dn, f"(uid={escape_filter_chars(username)})", attributes=["uid", "mail"])
+                service.search(
+                    s.ldap_base_dn,
+                    f"(uid={escape_filter_chars(username)})",
+                    attributes=["uid", "mail", "displayName", "cn", "employeeNumber"],
+                )
                 entries = [e for e in service.response if e.get("type") == "searchResEntry"]
                 if len(entries) != 1:
                     return None
@@ -55,7 +59,13 @@ class LdapProvider:
 
                 uid = _first(attributes.get("uid")) or username
                 groups = frozenset(g for g in (s.access_group, s.admin_group) if self._is_member(service, g, uid, dn))
-                return Identity(username=uid, groups=groups, email=_first(attributes.get("mail")))
+                return Identity(
+                    username=uid,
+                    groups=groups,
+                    email=_first(attributes.get("mail")),
+                    display_name=_first(attributes.get("displayName")) or _first(attributes.get("cn")),
+                    employee_number=_first(attributes.get("employeeNumber")),
+                )
             finally:
                 service.unbind()
         except LDAPException as exc:

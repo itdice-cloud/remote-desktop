@@ -13,6 +13,8 @@ class Identity:
     username: str
     groups: frozenset[str]
     email: str = ""
+    display_name: str = ""
+    employee_number: str = ""
 
 
 class AuthUnavailable(Exception):

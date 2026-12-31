@@ -41,6 +41,18 @@ class LoginSession(Base):
     expires_at: Mapped[datetime]
 
 
+class UserProfile(Base):
+    """로그인할 때 LDAP(나중에는 OIDC)에서 가져온 사용자 정보. 마이페이지에 보여준다"""
+
+    __tablename__ = "profiles"
+    username: Mapped[str] = mapped_column(primary_key=True)
+    display_name: Mapped[str] = mapped_column(default="")
+    email: Mapped[str] = mapped_column(default="")
+    employee_number: Mapped[str] = mapped_column(default="")
+    groups: Mapped[list] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(default=now)
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
     id: Mapped[int] = mapped_column(primary_key=True)
