@@ -89,6 +89,9 @@ onBeforeUnmount(() => clearInterval(timer));
 </script>
 
 <template>
+  <nav class="ids-crumb" aria-label="현재 위치">
+    <router-link to="/machines">Remote</router-link><router-link to="/machines" aria-current="page">원격 데스크톱</router-link>
+  </nav>
   <div class="ids-pagehead">
     <div>
       <h1>원격 데스크톱</h1>

@@ -13,6 +13,9 @@ const empty = "등록되지 않았어요";
 </script>
 
 <template>
+  <nav class="ids-crumb" aria-label="현재 위치">
+    <router-link to="/machines">Remote</router-link><router-link to="/me" aria-current="page">마이페이지</router-link>
+  </nav>
   <div class="ids-pagehead">
     <div>
       <h1>마이페이지</h1>
