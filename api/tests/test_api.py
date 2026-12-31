@@ -128,7 +128,8 @@ def test_machine_has_both_protocols_and_hides_secrets(app):
     client = client_for(app, "admin")
     created = client.post("/api/machines", json=MACHINE).json()
     assert created["rdp"]["port"] == 1 and created["ssh"]["port"] == 2
-    assert created["wol"] == {"mac": "B4:2E:99:31:39:5C", "broadcast": "255.255.255.255", "udp_port": 2304}
+    assert created["wol"] == {"mac": "B4:2E:99:31:39:5C", "broadcast": "255.255.255.255", "udp_port": 2304, "wait_seconds": 120}
+    assert created["rdp"]["fit"] is True
     assert created["secrets_set"] == ["password", "ssh.private-key"]
     assert "s3cret" not in json.dumps(created) and "KEY-BODY" not in json.dumps(created)
     with app.state.sessions() as db:
@@ -136,7 +137,7 @@ def test_machine_has_both_protocols_and_hides_secrets(app):
 
     listed = client_for(app, "user").get("/api/machines").json()
     assert listed == [{
-        "id": 1, "name": "main", "hostname": "127.0.0.1", "protocols": ["rdp", "ssh"], "wol": True, "last_connected": None,
+        "id": 1, "name": "main", "hostname": "127.0.0.1", "protocols": ["rdp", "ssh"], "wol": True, "wol_wait": 120, "last_connected": None,
     }]
 
 
@@ -223,10 +224,31 @@ def test_fixed_resolution_is_validated_and_reported(app, monkeypatch):
     created = client.post("/api/machines", json=MACHINE | {"rdp": {"parameters": {"width": "1920", "height": "1080"}}})
     assert created.status_code == 201
     token = client.post("/api/machines/1/token", json={"protocol": "rdp"}).json()
-    assert token["fixed_size"] == {"width": 1920, "height": 1080}
+    assert token["fixed_size"] == {"width": 1920, "height": 1080, "fit": True}
     params = decrypt_data(sent[0])["connections"]["main-rdp"]["parameters"]
     assert params["width"] == "1920" and params["height"] == "1080"
     assert client.post("/api/machines/1/token", json={"protocol": "ssh"}).json()["fixed_size"] is None
+
+
+def test_fixed_resolution_display_mode_and_wake_wait(app, monkeypatch):
+    monkeypatch.setattr(guac_token, "request_token", lambda url, data: "TOKEN")
+    client = client_for(app, "admin")
+    body = MACHINE | {
+        "wol": {"mac": "b4:2e:99:31:39:5c", "wait_seconds": 45},
+        "rdp": {"fit": False, "parameters": {"width": "1280", "height": "720"}},
+    }
+    assert client.post("/api/machines", json=body).status_code == 201
+    assert client.get("/api/machines").json()[0]["wol_wait"] == 45
+    assert client.post("/api/machines/1/token", json={"protocol": "rdp"}).json()["fixed_size"] == {
+        "width": 1280, "height": 720, "fit": False,
+    }
+    for bad in (5, 601):  # 대기 시간 범위: 10~600초
+        response = client.post("/api/machines", json=MACHINE | {"name": "bad", "wol": {"mac": "b4:2e:99:31:39:5c", "wait_seconds": bad}})
+        assert response.status_code == 422, bad
+    # guacd에는 항상 0으로 보낸다 (wol-wait-time이 0보다 크면 패킷이 안 나간다)
+    from app.routes.machines import guac_parameters
+    with app.state.sessions() as db:
+        assert guac_parameters(db.get(Machine, 1), "rdp", "k" * 32)["wol-wait-time"] == "0"
 
 
 def test_token_prompt_overrides_and_disabled_protocol(app, monkeypatch):

@@ -13,8 +13,10 @@ export interface TokenInfo {
   data_source: string;
   connection_id: string;
   /** 고정 해상도로 접속하는 PC면 그 크기. 없으면 브라우저 창 크기를 따른다 */
-  fixed_size: { width: number; height: number } | null;
+  fixed_size: { width: number; height: number; fit: boolean } | null;
 }
+
+export type FitMode = "shrink" | "fill" | "actual";
 
 export interface RemoteHandlers {
   state(state: number): void;
@@ -187,12 +189,16 @@ export class RemoteScreen {
     this.client.connect(query);
   }
 
-  /** 원격 화면 크기를 영역에 맞춘다 (원격이 따라오지 못하면 영역에 들어가게 줄인다) */
-  fit(width: number, height: number): void {
+  /**
+   * 원격 화면을 영역에 맞춘다.
+   * shrink: 영역보다 크면 줄이기만 한다(브라우저 크기를 따라가는 PC). fill: 비율을 지켜 영역에 꽉 차게 늘이고 줄인다. actual: 원래 크기
+   */
+  fit(width: number, height: number, mode: FitMode): void {
     const w = this.display.getWidth();
     const h = this.display.getHeight();
     if (!w || !h || !width || !height) return;
-    this.display.scale(Math.min(width / w, height / h, 1));
+    const scale = mode === "actual" ? 1 : Math.min(width / w, height / h, mode === "shrink" ? 1 : Infinity);
+    this.display.scale(scale);
   }
 
   sendSize(width: number, height: number): void {

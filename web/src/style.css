@@ -21,3 +21,12 @@
 html[data-ids-immersive] .rd-viewer-main { height: 100dvh; padding: 0; }
 .rd-screen { line-height: 0; }
 .rd-overlay { width: min(100%, 28rem); color: var(--ids-color-fg); }
+
+/* "고급 설정" 같은 항목 안의 펼침 영역: 화살표는 펼치면 위, 접으면 아래를 향한다 */
+.rd-disclosure { display: flex; flex-direction: column; gap: var(--ids-space-2); align-items: flex-start; }
+.rd-disclosure__body { align-self: stretch; padding-left: var(--ids-space-3); border-left: 1px solid var(--ids-color-line); }
+.rd-chevron { transition: transform var(--ids-motion-fast); }
+.rd-disclosure [aria-expanded="false"] .rd-chevron { transform: rotate(180deg); }
+
+/* 고정 해상도를 원래 크기로 보여줄 때: 영역보다 크면 스크롤한다 (safe center: 넘칠 때는 왼쪽·위쪽부터 보이게) */
+.ids-viewer.rd-actual { overflow: auto; place-items: safe center; }

@@ -63,10 +63,16 @@ SECRET_FIELDS = {
 }
 
 
+DEFAULT_WAKE_SECONDS = 120
+
+
 class Wol(BaseModel):
     mac: str
     broadcast: str = "255.255.255.255"
     udp_port: int = Field(default=2304, ge=1, le=65535)
+    # 접속 화면이 PC가 켜질 때까지 기다리는 최대 시간. guacd의 wol-wait-time으로는 넘기지 않는다
+    # (guacd 1.6.0은 그 값이 0보다 크면 WOL 패킷을 보내지 않는다. docs/architecture.md)
+    wait_seconds: int = Field(default=DEFAULT_WAKE_SECONDS, ge=10, le=600)
 
     @field_validator("mac")
     @classmethod
@@ -90,7 +96,8 @@ class ProtocolIn(BaseModel):
 
 
 class RdpIn(ProtocolIn):
-    pass
+    # 고정 해상도일 때 화면을 창에 맞춰 채울지(True), 원래 크기로 보여줄지(False)
+    fit: bool = True
 
 
 class SshIn(ProtocolIn):
@@ -189,6 +196,7 @@ def _summary(machine: Machine, last: dict) -> dict:
         "hostname": machine.hostname,
         "protocols": _protocols(machine),
         "wol": machine.wol is not None,
+        "wol_wait": machine.wol.get("wait_seconds", DEFAULT_WAKE_SECONDS) if machine.wol else None,
         "last_connected": _utc(last.get(machine.name)),
     }
 
@@ -200,7 +208,7 @@ def _detail(machine: Machine, key: str) -> dict:
         "name": machine.name,
         "hostname": machine.hostname,
         "username": machine.username,
-        "wol": machine.wol,
+        "wol": {"wait_seconds": DEFAULT_WAKE_SECONDS, **machine.wol} if machine.wol else None,
         "rdp": machine.rdp,
         "ssh": machine.ssh,
         "secrets_set": sorted(decrypt(machine.secrets, key)),
@@ -231,6 +239,7 @@ def apply(machine: Machine, body: MachineBody, key: str) -> None:
         merge(protocol, conf)
         setattr(machine, protocol, {
             "port": conf.port or DEFAULT_PORTS[protocol], "username": conf.username, "parameters": conf.parameters,
+            **({"fit": conf.fit} if isinstance(conf, RdpIn) else {}),
         })
 
     machine.name = body.name
@@ -328,7 +337,10 @@ def issue_token(machine_id: int, prompt: Prompt, request: Request, db: Db, user:
     # 고정 해상도면 화면이 창 크기를 다시 보내지 않게 알려 준다
     fixed = None
     if protocol == "rdp" and parameters.get("width") and parameters.get("height"):
-        fixed = {"width": int(parameters["width"]), "height": int(parameters["height"])}
+        fixed = {
+            "width": int(parameters["width"]), "height": int(parameters["height"]),
+            "fit": machine.rdp.get("fit", True),
+        }
     return {"token": token, "data_source": "json", "connection_id": connection_id, "fixed_size": fixed}
 
 

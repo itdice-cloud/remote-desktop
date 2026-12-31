@@ -9,6 +9,7 @@ import { computed, nextTick, reactive, ref } from "vue";
 import { api, ApiError } from "../api";
 import { emptyForm, explainCode, toBody, toForm, validate, type FormErrors, type MachineForm } from "../machineForm";
 import type { MachineDetail } from "../types";
+import Disclosure from "./Disclosure.vue";
 import SecretField from "./SecretField.vue";
 
 const emit = defineEmits<{ saved: [] }>();
@@ -46,7 +47,7 @@ async function readKey(event: Event) {
   }
   form.ssh.privateKey = await file.text();
   form.ssh.clearKey = false;
-  keyNote.value = `${file.name}을 읽었어요`;
+  keyNote.value = `${file.name}을 읽었어요. 고급 설정의 "개인 키 직접 입력"에서 내용을 볼 수 있어요.`;
 }
 
 function explain(error: unknown) {
@@ -125,7 +126,6 @@ async function submit() {
           <small>RDP와 SSH가 같이 쓰는 계정이에요</small>
         </div>
         <SecretField id="m-pw" v-model="form.password" v-model:clear="form.clearPassword" label="비밀번호" :stored="stored('password')" />
-        <label class="ids-check"><input v-model="form.advanced" type="checkbox" />고급 설정 보기</label>
       </fieldset>
 
       <fieldset class="ids-fieldset">
@@ -140,17 +140,24 @@ async function submit() {
             />
             <small id="m-mac-help">{{ errors.wolMac ?? "PC의 랜카드 주소예요" }}</small>
           </div>
-          <div v-if="form.advanced" class="ids-fieldrow">
-            <div class="ids-field">
-              <label class="ids-field__label" for="m-wol-broadcast">브로드캐스트 주소</label>
-              <input id="m-wol-broadcast" v-model="form.wolBroadcast" class="ids-input ids-input--mono" autocomplete="off" />
+          <Disclosure id="m-wol-advanced" v-model="form.wolAdvanced">
+            <div class="ids-field" :class="{ 'ids-field--invalid': errors.wolWait }">
+              <label class="ids-field__label" for="m-wol-wait">켜질 때까지 기다리는 시간 (초)</label>
+              <input id="m-wol-wait" v-model.number="form.wolWait" class="ids-input ids-input--mono" type="number" min="10" max="600" inputmode="numeric" :aria-invalid="errors.wolWait ? true : undefined" aria-describedby="m-wol-wait-help" />
+              <small id="m-wol-wait-help">{{ errors.wolWait ?? "접속할 때 PC를 깨우고 이 시간까지 켜지길 기다려요. 넘기면 접속에 실패해요." }}</small>
             </div>
-            <div class="ids-field" :class="{ 'ids-field--invalid': errors.wolPort }">
-              <label class="ids-field__label" for="m-wol-port">UDP 포트</label>
-              <input id="m-wol-port" v-model.number="form.wolPort" class="ids-input ids-input--mono" type="number" min="1" max="65535" inputmode="numeric" />
-              <small v-if="errors.wolPort">{{ errors.wolPort }}</small>
+            <div class="ids-fieldrow">
+              <div class="ids-field">
+                <label class="ids-field__label" for="m-wol-broadcast">브로드캐스트 주소</label>
+                <input id="m-wol-broadcast" v-model="form.wolBroadcast" class="ids-input ids-input--mono" autocomplete="off" />
+              </div>
+              <div class="ids-field" :class="{ 'ids-field--invalid': errors.wolPort }">
+                <label class="ids-field__label" for="m-wol-port">UDP 포트</label>
+                <input id="m-wol-port" v-model.number="form.wolPort" class="ids-input ids-input--mono" type="number" min="1" max="65535" inputmode="numeric" />
+                <small v-if="errors.wolPort">{{ errors.wolPort }}</small>
+              </div>
             </div>
-          </div>
+          </Disclosure>
         </template>
       </fieldset>
 
@@ -184,18 +191,29 @@ async function submit() {
             <small v-else-if="form.rdp.resolution === 'auto'">창 크기가 바뀌면 따라가요. PC가 지원하지 않으면 화면을 줄여서 보여줘요.</small>
             <small v-else>고정하면 화면을 창에 맞게 줄여서 보여줘요.</small>
           </div>
-          <div v-if="form.rdp.resolution === 'fixed'" class="ids-fieldrow">
-            <div class="ids-field">
-              <label class="ids-field__label" for="m-res-w">가로</label>
-              <input id="m-res-w" v-model.number="form.rdp.width" class="ids-input ids-input--mono" type="number" min="320" max="7680" inputmode="numeric" />
+          <template v-if="form.rdp.resolution === 'fixed'">
+            <div class="ids-fieldrow">
+              <div class="ids-field">
+                <label class="ids-field__label" for="m-res-w">가로</label>
+                <input id="m-res-w" v-model.number="form.rdp.width" class="ids-input ids-input--mono" type="number" min="320" max="7680" inputmode="numeric" />
+              </div>
+              <div class="ids-field">
+                <label class="ids-field__label" for="m-res-h">세로</label>
+                <input id="m-res-h" v-model.number="form.rdp.height" class="ids-input ids-input--mono" type="number" min="240" max="4320" inputmode="numeric" />
+              </div>
             </div>
             <div class="ids-field">
-              <label class="ids-field__label" for="m-res-h">세로</label>
-              <input id="m-res-h" v-model.number="form.rdp.height" class="ids-input ids-input--mono" type="number" min="240" max="4320" inputmode="numeric" />
+              <span class="ids-field__label" id="m-fit-label">표시 방식</span>
+              <div class="ids-segmented" role="group" aria-labelledby="m-fit-label">
+                <button type="button" :aria-pressed="form.rdp.fit" @click="form.rdp.fit = true">창에 맞게 채움</button>
+                <button type="button" :aria-pressed="!form.rdp.fit" @click="form.rdp.fit = false">원래 크기</button>
+              </div>
+              <small v-if="form.rdp.fit">비율을 지켜 창에 가득 차게 늘이거나 줄여요.</small>
+              <small v-else>크기를 바꾸지 않아요. 창보다 크면 스크롤해서 봐요.</small>
             </div>
-          </div>
+          </template>
 
-          <template v-if="form.advanced">
+          <Disclosure id="m-rdp-advanced" v-model="form.rdp.advanced">
             <div class="ids-fieldrow">
               <div class="ids-field">
                 <label class="ids-field__label" for="m-rdp-security">보안 방식</label>
@@ -216,7 +234,7 @@ async function submit() {
             </div>
             <label class="ids-switch"><input v-model="form.rdp.ignoreCert" type="checkbox" role="switch" /><i></i>인증서 오류를 무시해요</label>
             <label class="ids-switch"><input v-model="form.rdp.disableGfx" type="checkbox" role="switch" /><i></i>그래픽 파이프라인을 꺼요 (xrdp 권장)</label>
-          </template>
+          </Disclosure>
         </template>
       </fieldset>
 
@@ -255,10 +273,20 @@ async function submit() {
             <label class="ids-field__label" for="m-ssh-pass">키 암호 (선택)</label>
             <input id="m-ssh-pass" v-model="form.ssh.passphrase" class="ids-input" type="password" autocomplete="new-password" />
           </div>
-          <div v-if="form.advanced" class="ids-field">
-            <label class="ids-field__label" for="m-ssh-font">글자 크기</label>
-            <input id="m-ssh-font" v-model.number="form.ssh.fontSize" class="ids-input ids-input--mono" type="number" min="6" max="48" inputmode="numeric" />
-          </div>
+          <Disclosure id="m-ssh-advanced" v-model="form.ssh.advanced">
+            <div class="ids-field">
+              <label class="ids-field__label" for="m-ssh-key-text">개인 키 직접 입력</label>
+              <textarea
+                id="m-ssh-key-text" v-model="form.ssh.privateKey" class="ids-input ids-input--mono" rows="6" spellcheck="false" autocomplete="off"
+                :placeholder="stored('ssh.private-key') && !form.ssh.clearKey ? '저장된 키가 있어요. 붙여넣으면 바꿔요.' : '-----BEGIN OPENSSH PRIVATE KEY-----'"
+              ></textarea>
+              <small>파일 대신 키 내용을 붙여넣어도 돼요. 위의 파일 선택과 같은 값이에요.</small>
+            </div>
+            <div class="ids-field">
+              <label class="ids-field__label" for="m-ssh-font">글자 크기</label>
+              <input id="m-ssh-font" v-model.number="form.ssh.fontSize" class="ids-input ids-input--mono" type="number" min="6" max="48" inputmode="numeric" />
+            </div>
+          </Disclosure>
         </template>
       </fieldset>
     </form>

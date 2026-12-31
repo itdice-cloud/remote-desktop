@@ -17,6 +17,8 @@ export interface MachineSummary {
   hostname: string;
   protocols: Protocol[];
   wol: boolean;
+  /** PC가 켜질 때까지 기다리는 최대 시간(초). WOL이 없으면 null */
+  wol_wait: number | null;
   last_connected: string | null;
 }
 
@@ -30,12 +32,15 @@ export interface Wol {
   mac: string;
   broadcast: string;
   udp_port: number;
+  wait_seconds: number;
 }
 
 export interface ProtocolConfig {
   port: number;
   username: string;
   parameters: Record<string, string>;
+  /** RDP: 고정 해상도일 때 화면을 창에 맞춰 채운다 */
+  fit?: boolean;
 }
 
 /** GET /api/machines/{id} (관리자). 비밀값은 내용 없이 저장 여부만 온다 */
@@ -57,7 +62,7 @@ export interface MachineInput {
   username: string;
   password?: string;
   wol: Wol | null;
-  rdp: { port: number; username: string; password?: string; parameters: Record<string, string> } | null;
+  rdp: { port: number; username: string; password?: string; fit: boolean; parameters: Record<string, string> } | null;
   ssh: {
     port: number;
     username: string;

@@ -14,6 +14,8 @@ export interface ProtocolForm {
   username: string;
   password: string;
   clearPassword: boolean;
+  /** 고급 설정 영역을 펼쳤다 */
+  advanced: boolean;
 }
 
 export interface MachineForm {
@@ -26,7 +28,9 @@ export interface MachineForm {
   wolMac: string;
   wolBroadcast: string;
   wolPort: number;
-  advanced: boolean;
+  /** PC가 켜질 때까지 기다리는 최대 시간(초) */
+  wolWait: number;
+  wolAdvanced: boolean;
   rdp: ProtocolForm & {
     security: string;
     ignoreCert: boolean;
@@ -34,6 +38,8 @@ export interface MachineForm {
     resolution: "auto" | "fixed";
     width: number;
     height: number;
+    /** 고정 해상도: 창에 맞춰 채운다(true) / 원래 크기로 보여준다(false) */
+    fit: boolean;
     colorDepth: string;
     dpi: string;
   };
@@ -45,8 +51,11 @@ export interface MachineForm {
   };
 }
 
-export type FormErrors = Partial<Record<"name" | "hostname" | "wolMac" | "wolPort" | "rdpPort" | "sshPort" | "resolution" | "protocol", string>>;
+export type FormErrors = Partial<
+  Record<"name" | "hostname" | "wolMac" | "wolPort" | "wolWait" | "rdpPort" | "sshPort" | "resolution" | "protocol", string>
+>;
 
+export const DEFAULT_WAKE_SECONDS = 120;
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const MAC_PATTERN = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
 const HOST_PATTERN = /^[A-Za-z0-9._:-]{1,253}$/;
@@ -64,13 +73,14 @@ export function emptyForm(): MachineForm {
     wolMac: "",
     wolBroadcast: "255.255.255.255",
     wolPort: 2304,
-    advanced: false,
+    wolWait: DEFAULT_WAKE_SECONDS,
+    wolAdvanced: false,
     rdp: {
-      enabled: true, port: 3389, separate: false, username: "", password: "", clearPassword: false,
-      security: "any", ignoreCert: true, disableGfx: true, resolution: "auto", width: 1920, height: 1080, colorDepth: "", dpi: "",
+      enabled: true, port: 3389, separate: false, username: "", password: "", clearPassword: false, advanced: false,
+      security: "any", ignoreCert: true, disableGfx: true, resolution: "auto", width: 1920, height: 1080, fit: true, colorDepth: "", dpi: "",
     },
     ssh: {
-      enabled: false, port: 22, separate: false, username: "", password: "", clearPassword: false,
+      enabled: false, port: 22, separate: false, username: "", password: "", clearPassword: false, advanced: false,
       privateKey: "", clearKey: false, passphrase: "", fontSize: 14,
     },
   };
@@ -86,6 +96,9 @@ export function toForm(detail: MachineDetail): MachineForm {
     form.wolMac = detail.wol.mac;
     form.wolBroadcast = detail.wol.broadcast;
     form.wolPort = detail.wol.udp_port;
+    form.wolWait = detail.wol.wait_seconds;
+    // 기본값이 아닌 값이 있으면 고급 설정을 펼쳐서 보여준다
+    form.wolAdvanced = form.wolBroadcast !== "255.255.255.255" || form.wolPort !== 2304 || form.wolWait !== DEFAULT_WAKE_SECONDS;
   }
   const rdp = detail.rdp;
   form.rdp.enabled = rdp !== null;
@@ -94,9 +107,11 @@ export function toForm(detail: MachineDetail): MachineForm {
     Object.assign(form.rdp, {
       port: rdp.port, separate: rdp.username !== "" || detail.secrets_set.includes("rdp.password"), username: rdp.username,
       security: p.security ?? "any", ignoreCert: flag(p["ignore-cert"], true), disableGfx: flag(p["disable-gfx"], true),
-      colorDepth: p["color-depth"] ?? "", dpi: p.dpi ?? "",
+      colorDepth: p["color-depth"] ?? "", dpi: p.dpi ?? "", fit: rdp.fit ?? true,
     });
     if (p.width && p.height) Object.assign(form.rdp, { resolution: "fixed", width: Number(p.width), height: Number(p.height) });
+    form.rdp.advanced =
+      form.rdp.security !== "any" || !form.rdp.ignoreCert || !form.rdp.disableGfx || form.rdp.colorDepth !== "" || form.rdp.dpi !== "";
   }
   const ssh = detail.ssh;
   form.ssh.enabled = ssh !== null;
@@ -105,8 +120,8 @@ export function toForm(detail: MachineDetail): MachineForm {
       port: ssh.port, separate: ssh.username !== "" || detail.secrets_set.includes("ssh.password"), username: ssh.username,
       fontSize: Number(ssh.parameters["font-size"] ?? 14),
     });
+    form.ssh.advanced = form.ssh.fontSize !== 14;
   }
-  form.advanced = rdp !== null && (rdp.parameters.width !== undefined || rdp.parameters["color-depth"] !== undefined || rdp.parameters.dpi !== undefined);
   return form;
 }
 
@@ -118,8 +133,17 @@ export function validate(form: MachineForm): FormErrors {
   if (form.rdp.enabled && !port(form.rdp.port)) errors.rdpPort = "1~65535 사이로 입력해 주세요";
   if (form.ssh.enabled && !port(form.ssh.port)) errors.sshPort = "1~65535 사이로 입력해 주세요";
   if (form.wolEnabled) {
-    if (!MAC_PATTERN.test(form.wolMac)) errors.wolMac = "AA:BB:CC:DD:EE:FF 형식으로 입력해 주세요";
-    if (!port(form.wolPort)) errors.wolPort = "1~65535 사이로 입력해 주세요";
+    if (!MAC_PATTERN.test(form.wolMac)) {
+      errors.wolMac = "AA:BB:CC:DD:EE:FF 형식으로 입력해 주세요";
+    }
+    if (!port(form.wolPort)) {
+      errors.wolPort = "1~65535 사이로 입력해 주세요";
+      form.wolAdvanced = true; // 오류가 있는 항목은 접혀 있으면 안 보이므로 펼친다
+    }
+    if (!(Number.isInteger(form.wolWait) && form.wolWait >= 10 && form.wolWait <= 600)) {
+      errors.wolWait = "10~600초 사이로 입력해 주세요";
+      form.wolAdvanced = true;
+    }
   }
   if (form.rdp.enabled && form.rdp.resolution === "fixed") {
     const { width, height } = form.rdp;
@@ -154,13 +178,16 @@ export function toBody(form: MachineForm, base: MachineDetail | null): MachineIn
     hostname: form.hostname.trim(),
     username: form.username.trim(),
     password: secret(form.password, form.clearPassword),
-    wol: form.wolEnabled ? { mac: form.wolMac.trim(), broadcast: form.wolBroadcast.trim(), udp_port: form.wolPort } : null,
+    wol: form.wolEnabled
+      ? { mac: form.wolMac.trim(), broadcast: form.wolBroadcast.trim(), udp_port: form.wolPort, wait_seconds: form.wolWait }
+      : null,
     rdp: rdp.enabled
       ? {
           port: rdp.port,
           username: rdp.separate ? rdp.username.trim() : "",
           // 다른 계정을 껐으면 저장해 둔 별도 비밀번호는 지운다
           password: rdp.separate ? secret(rdp.password, rdp.clearPassword) : had("rdp.password") ? "" : undefined,
+          fit: rdp.fit,
           parameters: withParameters(base?.rdp?.parameters, {
             security: rdp.security,
             "ignore-cert": String(rdp.ignoreCert),

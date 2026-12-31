@@ -8,10 +8,10 @@ Last Updated: 2026-12-31
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../api";
-import { connectQuery, RemoteScreen, startProbe, STATE, type TokenInfo } from "../remote";
+import { connectQuery, type FitMode, RemoteScreen, startProbe, STATE, type TokenInfo } from "../remote";
 import type { MachineStatus, MachineSummary, Protocol } from "../types";
 
-const WAKE_TIMEOUT_MS = 120_000;
+const DEFAULT_WAKE_SECONDS = 120; // PC 설정에서 바꿀 수 있다 (machines의 wol_wait)
 const POLL_MS = 3000;
 const SETTLE_MS = 3000; // 포트가 열린 직후에는 서비스가 덜 올라왔을 수 있다
 const RESIZE_DEBOUNCE_MS = 250;
@@ -31,6 +31,7 @@ const woke = ref(false);
 const waitSeconds = ref(0);
 const failure = ref<{ title: string; text: string; code?: string } | null>(null);
 const machine = ref<MachineSummary | null>(null);
+const actualSize = ref(false); // 고정 해상도를 원래 크기로 보여준다 (넘치면 스크롤)
 const remoteClip = ref("");
 const clipDraft = ref("");
 
@@ -42,6 +43,8 @@ let stopProbe: (() => void) | null = null;
 let run = 0;
 let disposed = false;
 let fixedSize = false; // 고정 해상도면 창 크기가 바뀌어도 원격 크기를 다시 보내지 않는다
+let fitMode: FitMode = "shrink";
+let wakeTimeoutMs = DEFAULT_WAKE_SECONDS * 1000;
 let lastSynced = "";
 let clipboardWarned = false;
 let observer: ResizeObserver | undefined;
@@ -105,7 +108,7 @@ async function wake(mine: number): Promise<boolean> {
   await sleep(2000);
   step.value = 1;
   const started = Date.now();
-  while (!stale() && Date.now() - started < WAKE_TIMEOUT_MS) {
+  while (!stale() && Date.now() - started < wakeTimeoutMs) {
     waitSeconds.value = Math.round((Date.now() - started) / 1000);
     let up = false;
     try {
@@ -132,6 +135,8 @@ async function connect(mine: number) {
   const info = await issueToken();
   if (disposed || mine !== run) return;
   fixedSize = info.fixed_size !== null;
+  fitMode = info.fixed_size ? (info.fixed_size.fit ? "fill" : "actual") : "shrink";
+  actualSize.value = fitMode === "actual";
   await nextTick();
   const { width, height } = size();
   remote = new RemoteScreen(viewerEl.value!, mountEl.value!, {
@@ -163,6 +168,7 @@ async function start() {
       return;
     }
     machine.value = found;
+    wakeTimeoutMs = (found.wol_wait ?? DEFAULT_WAKE_SECONDS) * 1000;
     document.title = `${found.name} ${protocolLabel} · IT DICE`;
 
     if (!(await isUp()) && found.wol && !(await wake(mine))) return;
@@ -198,7 +204,7 @@ function onError(code: number, message: string) {
 
 function fitNow() {
   const { width, height } = size();
-  remote?.fit(width, height);
+  remote?.fit(width, height, fitMode);
 }
 
 function onResize() {
@@ -354,6 +360,7 @@ onBeforeUnmount(() => {
       id="screen"
       ref="viewerEl"
       class="ids-viewer"
+      :class="{ 'rd-actual': actualSize }"
       :tabindex="connected ? 0 : undefined"
       aria-label="원격 화면"
       @focus="syncLocalClipboard"
