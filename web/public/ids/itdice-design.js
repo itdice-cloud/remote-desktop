@@ -1,4 +1,4 @@
-/*! itdice-design v1.3.5 | 생성 파일: scripts/build.py. 직접 고치지 않는다 */
+/*! itdice-design v1.3.6 | 생성 파일: scripts/build.py. 직접 고치지 않는다 */
 /*
  * File        : src/js/itdice-design.js
  * Description : 선택 동작. 의존성 없음. CSS만 써도 화면은 정상이다.
@@ -424,9 +424,15 @@
       const bar = clear.closest(".ids-bulkbar"), table = bar && document.querySelector('[data-ids-bulkbar="#' + bar.id + '"]');
       if (table) { table.querySelectorAll("input[data-ids-select], input[data-ids-select-all]").forEach(function (b) { b.checked = false; }); syncSelection(table); }
     }
-    const drawer = e.target;
-    if (drawer.matches && drawer.matches("dialog.ids-drawer") && drawer.open) drawer.close();   // 바깥(뒷배경)을 누르면 닫는다
+    const drawer = e.target, pressed = pressedOn;
+    pressedOn = null;
+    /* 누르기 시작한 곳도 바깥일 때만 닫는다. 입력칸에서 글자를 드래그해 선택하다가 바깥에서 놓으면 브라우저가 click을
+       drawer 자체에 보내서, 이 조건이 없으면 선택하던 중에 닫혔다 */
+    if (drawer.matches && drawer.matches("dialog.ids-drawer") && drawer.open && (pressed === null || pressed === drawer)) drawer.close();   // 바깥(뒷배경)을 누르면 닫는다
   });
+  /* 마지막으로 누르기 시작한 요소(위 click 처리에서 쓴다) */
+  let pressedOn = null;
+  document.addEventListener("pointerdown", function (e) { pressedOn = e.target; }, true);
   document.addEventListener("change", function (e) {
     const t = e.target, table = t.closest && t.closest("[data-ids-table]");
     if (!table) return;
