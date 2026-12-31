@@ -43,7 +43,7 @@ POST/PUT/DELETE에는 `X-RD-Request: 1` 헤더가 필요하다 (CSRF 방지).
 | `POST /api/auth/login`, `/logout`, `GET /me` | - | 세션 쿠키 `rd_session`. 로그인과 `/me` 응답에는 이름, 이메일, 사번, 그룹이 들어 있다 |
 | `GET /api/machines` | 접속 | 목록: 이름, 운영체제, 주소, 켜진 프로토콜, 마지막 접속 |
 | `GET /api/status` | 접속 | PC별 켜짐 여부와 프로토콜별 포트 상태 |
-| `POST /api/machines/{id}/token` | 접속 | `{protocol: rdp\|ssh, username?, password?}`로 `/tunnel`용 토큰 발급. 고정 해상도면 `fixed_size: {width, height, fit}`를 함께 준다. 응답에는 `os`와 `hangul_alt_r`도 있어 화면이 Ctrl+Alt+Del 버튼과 한/영 키 변환을 정한다 |
+| `POST /api/machines/{id}/token` | 접속 | `{protocol: rdp\|ssh, username?, password?}`로 `/tunnel`용 토큰 발급. 고정 해상도면 `fixed_size: {width, height, fit}`를 함께 준다. 응답에는 `os`와 `hangul_key`도 있어 화면이 Ctrl+Alt+Del 버튼과 한/영 키 변환을 정한다 |
 | `GET/POST/PUT/DELETE /api/machines[/{id}]` | 관리자 | PC 설정. 비밀값은 생략하면 유지, 빈 문자열이면 삭제 |
 
 PC 하나에 공통 정보(이름, 운영체제, 주소, 계정, WOL)와, 켠 프로토콜의 추가 정보(포트, 계정, SSH 키, 고급 파라미터)를 저장한다.
@@ -54,7 +54,7 @@ PC 하나에 공통 정보(이름, 운영체제, 주소, 계정, WOL)와, 켠 �
 |---|---|---|
 | Linux | RDP, SSH | 없음 |
 | Windows | RDP만 | RDP 접속 화면에 있음 |
-| macOS | 아직 없음 (VNC를 지원할 때 추가) | - |
+| macOS | 아직 없음. 선택하면 "아직 지원하지 않아요"가 뜨고 저장할 수 없다(API는 `os_not_supported`). VNC를 지원할 때 채운다 | - |
 끈 프로토콜은 설정과 비밀값을 남기지 않는다. 고급 파라미터는 허용 목록에 있는 것만 받는다(호스트 파일을 쓰는 옵션 제외).
 접속 화면 크기는 기본적으로 저장하지 않고 접속할 때 브라우저 크기를 쓴다. 고정하려면 rdp 파라미터에 `width`, `height`를 함께 준다(범위를 벗어나면 422). rdp의 `fit`은 고정 크기의 표시 방식이고, WOL의 `wait_seconds`는 접속 화면의 대기 시간이다. 목록 응답에는 `wol_wait`이 있다.
 
@@ -73,7 +73,8 @@ guacd 1.6.0은 `wol-wait-time` > 0이면 TCP 접속 확인 후 실패할 때만 
 
 ## 웹 UI 구현 상태 (Vue 3 + Vite + TS, `web/`)
 - 완료: 로그인, PC 목록, 접속 화면(꺼진 PC 깨우기 → 부팅 대기 → 자동 접속, 창 가득, 전체 화면, 도구줄 자동 숨김, 클립보드, 연결 끊기 확인), PC 추가·수정·삭제(관리자), 공통 상단바·하단
-- **한/영 키**: RDP 설정의 "한/영 키를 Alt_R로 보내요"(기본 켜짐, `hangul_alt_r`)로 끌 수 있다. 켜져 있으면 다음과 같이 동작한다. 브라우저는 오른쪽 Alt 자리의 한/영 키를 `key: HangulMode`, `code: AltRight`로 알려 주고, 라이브러리는 이를 Hangul(`0xFF31`)로 보낸다. 원격 PC의 한/영 전환 키를 Alt_R로 설정해 쓰는 경우가 많아서 이 키는 **Alt_R(`0xFFEA`)로 바꿔 보낸다**(`remote.ts`). 원격이 Hangul 키로 전환하도록 설정돼 있으면 이 변환이 맞지 않는다.
+- **한/영 키**: 브라우저는 한/영 키를 `key: HangulMode`로 알려 주고, 라이브러리는 이를 Hangul(`0xFF31`)로 보낸다. Guacamole 1.6.0의 RDP 키맵(`base`, `en_us_qwerty`)에는 Hangul이 없어서 **원격에 전달되지 않는다.** 그래서 RDP 설정의 "한/영 키"(`hangul_key`)로 원격 PC의 한/영 전환 키로 설정한 키를 골라 그 키로 바꿔 보낸다(`remote.ts`). 선택지는 오른쪽 Alt(`Alt_R`, 기본값), 오른쪽 Ctrl(`Control_R`), 바꾸지 않음이다. 둘 다 키맵에 스캔 코드가 있어서 전달된다. 원격 입력기의 전환 키를 같은 키로 맞춰야 한다.
+- **VideoFrame 경고**: guacamole-common-js 1.6.0은 `ImageDecoder`로 받은 이미지(VideoFrame)를 그린 뒤 닫지 않아 콘솔에 "A VideoFrame was garbage collected without being closed"가 쌓인다. `web/Dockerfile`이 그린 직후 `close()`하도록 고친다(대상 줄이 하나가 아니면 빌드가 멈춘다). 라이브러리 버전을 올리면 이 패치가 필요한지 다시 확인한다.
 - **PC 이름 입력**: 영문 소문자, 숫자, 하이픈만 쓸 수 있다(63자까지, 하이픈으로 시작 불가). 입력하는 순간 쓸 수 없는 글자(대문자, 공백, 밑줄 등)는 들어가지 않고 안내가 붉게 뜬다. 붙여넣기도 같은 규칙으로 걸러진다. 한글 입력기는 조합이 끝난 뒤에 거른다. 같은 규칙을 API도 검사한다.
 - **PC 추가·수정 Drawer**: 공통 정보(이름, 주소, 계정, 비밀번호, WOL)를 한 번 입력하고 RDP, SSH는 켠 것만 추가 정보를 받는다.
   저장된 비밀번호와 키는 화면에 보여주지 않고 "바꿀 때만 입력" 또는 "지우기"로 다룬다(서버 규칙: 생략하면 유지, 빈 문자열이면 삭제). 다른 계정을 껐으면 저장해 둔 별도 비밀번호는 지운다.

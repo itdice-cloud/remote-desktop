@@ -151,7 +151,7 @@ async function connect(mine: number) {
     },
     resize: fitNow,
   });
-  remote.hangulAltR = info.hangul_alt_r;
+  remote.hangulKey = info.hangul_key;
   remote.connect(connectQuery(info, width, height));
 }
 

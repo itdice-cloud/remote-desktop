@@ -5,8 +5,10 @@
  * Last Updated: 2026-12-30
  */
 export type Protocol = "rdp" | "ssh";
-/** 운영체제. 접속할 수 있는 방식이 다르다 (macOS는 VNC를 지원할 때 추가한다) */
-export type Os = "linux" | "windows";
+/** 운영체제. 접속할 수 있는 방식이 다르다. macOS는 접속 방식(VNC)이 아직 없다 */
+export type Os = "linux" | "windows" | "macos";
+/** 한/영 키를 원격에 보낼 키. none은 바꾸지 않는다(Hangul 그대로) */
+export type HangulKey = "alt_r" | "ctrl_r" | "none";
 
 export interface Me {
   username: string;
@@ -49,8 +51,8 @@ export interface ProtocolConfig {
   parameters: Record<string, string>;
   /** RDP: 고정 해상도일 때 화면을 창에 맞춰 채운다 */
   fit?: boolean;
-  /** RDP: 한/영 키를 Alt_R로 보낸다 */
-  hangul_alt_r?: boolean;
+  /** RDP: 한/영 키를 보낼 키 */
+  hangul_key?: HangulKey;
 }
 
 /** GET /api/machines/{id} (관리자). 비밀값은 내용 없이 저장 여부만 온다 */
@@ -74,7 +76,7 @@ export interface MachineInput {
   username: string;
   password?: string;
   wol: Wol | null;
-  rdp: { port: number; username: string; password?: string; fit: boolean; hangul_alt_r: boolean; parameters: Record<string, string> } | null;
+  rdp: { port: number; username: string; password?: string; fit: boolean; hangul_key: HangulKey; parameters: Record<string, string> } | null;
   ssh: {
     port: number;
     username: string;

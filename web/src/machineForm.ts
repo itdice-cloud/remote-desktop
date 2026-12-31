@@ -4,7 +4,7 @@
  * Created     : 2026-12-31
  * Last Updated: 2026-12-31
  */
-import type { MachineDetail, MachineInput, Os, Protocol } from "./types";
+import type { HangulKey, MachineDetail, MachineInput, Os, Protocol } from "./types";
 
 export interface ProtocolForm {
   enabled: boolean;
@@ -41,8 +41,8 @@ export interface MachineForm {
     height: number;
     /** 고정 해상도: 창에 맞춰 채운다(true) / 원래 크기로 보여준다(false) */
     fit: boolean;
-    /** 오른쪽 Alt 자리의 한/영 키를 Alt_R로 보낸다 */
-    hangulAltR: boolean;
+    /** 한/영 키를 원격에 보낼 키 */
+    hangulKey: HangulKey;
     colorDepth: string;
     dpi: string;
   };
@@ -60,9 +60,14 @@ export type FormErrors = Partial<
 
 export const DEFAULT_WAKE_SECONDS = 120;
 
-export const OS_LABEL: Record<Os, string> = { linux: "Linux", windows: "Windows" };
-/** 운영체제별로 접속할 수 있는 방식. api의 OS_PROTOCOLS와 같다 */
-export const OS_PROTOCOLS: Record<Os, Protocol[]> = { linux: ["rdp", "ssh"], windows: ["rdp"] };
+export const OS_LABEL: Record<Os, string> = { linux: "Linux", windows: "Windows", macos: "macOS" };
+/** 운영체제별로 접속할 수 있는 방식. api의 OS_PROTOCOLS와 같다. macOS는 VNC를 지원할 때 채운다 */
+export const OS_PROTOCOLS: Record<Os, Protocol[]> = { linux: ["rdp", "ssh"], windows: ["rdp"], macos: [] };
+export const HANGUL_KEY_LABEL: Record<HangulKey, string> = {
+  alt_r: "오른쪽 Alt (Alt_R)",
+  ctrl_r: "오른쪽 Ctrl (Control_R)",
+  none: "바꾸지 않음 (Hangul 그대로)",
+};
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 export const NAME_RULE = "영문 소문자, 숫자, 하이픈만 쓸 수 있고 하이픈으로 시작할 수 없어요";
 
@@ -91,7 +96,7 @@ export function emptyForm(): MachineForm {
     wolAdvanced: false,
     rdp: {
       enabled: true, port: 3389, separate: false, username: "", password: "", clearPassword: false, advanced: false,
-      security: "any", ignoreCert: true, disableGfx: true, resolution: "auto", width: 1920, height: 1080, fit: true, hangulAltR: true, colorDepth: "", dpi: "",
+      security: "any", ignoreCert: true, disableGfx: true, resolution: "auto", width: 1920, height: 1080, fit: true, hangulKey: "alt_r", colorDepth: "", dpi: "",
     },
     ssh: {
       enabled: false, port: 22, separate: false, username: "", password: "", clearPassword: false, advanced: false,
@@ -122,7 +127,7 @@ export function toForm(detail: MachineDetail): MachineForm {
     Object.assign(form.rdp, {
       port: rdp.port, separate: rdp.username !== "" || detail.secrets_set.includes("rdp.password"), username: rdp.username,
       security: p.security ?? "any", ignoreCert: flag(p["ignore-cert"], true), disableGfx: flag(p["disable-gfx"], true),
-      colorDepth: p["color-depth"] ?? "", dpi: p.dpi ?? "", fit: rdp.fit ?? true, hangulAltR: rdp.hangul_alt_r ?? true,
+      colorDepth: p["color-depth"] ?? "", dpi: p.dpi ?? "", fit: rdp.fit ?? true, hangulKey: rdp.hangul_key ?? "alt_r",
     });
     if (p.width && p.height) Object.assign(form.rdp, { resolution: "fixed", width: Number(p.width), height: Number(p.height) });
     form.rdp.advanced =
@@ -167,7 +172,8 @@ export function validate(form: MachineForm): FormErrors {
     }
   }
   const allowed = OS_PROTOCOLS[form.os];
-  if (!(form.rdp.enabled && allowed.includes("rdp")) && !(form.ssh.enabled && allowed.includes("ssh"))) {
+  if (allowed.length === 0) errors.protocol = `${OS_LABEL[form.os]}는 아직 지원하지 않아요`;
+  else if (!(form.rdp.enabled && allowed.includes("rdp")) && !(form.ssh.enabled && allowed.includes("ssh"))) {
     errors.protocol = allowed.length > 1 ? "RDP나 SSH 중 하나는 켜야 해요" : "RDP를 켜야 해요";
   }
   return errors;
@@ -208,7 +214,7 @@ export function toBody(form: MachineForm, base: MachineDetail | null): MachineIn
           // 다른 계정을 껐으면 저장해 둔 별도 비밀번호는 지운다
           password: rdp.separate ? secret(rdp.password, rdp.clearPassword) : had("rdp.password") ? "" : undefined,
           fit: rdp.fit,
-          hangul_alt_r: rdp.hangulAltR,
+          hangul_key: rdp.hangulKey,
           parameters: withParameters(base?.rdp?.parameters, {
             security: rdp.security,
             "ignore-cert": String(rdp.ignoreCert),
@@ -240,6 +246,7 @@ export function explainCode(code: string): string {
     hostname_invalid: "주소 형식이 맞지 않아요",
     mac_invalid: "MAC 주소 형식이 맞지 않아요",
     protocol_required: "RDP나 SSH 중 하나는 켜야 해요",
+    os_not_supported: "이 운영체제는 아직 지원하지 않아요",
     protocol_not_allowed: "이 운영체제에서는 쓸 수 없는 접속 방식이에요",
     resolution_invalid: "해상도 값이 범위를 벗어났어요",
     parameter_not_allowed: "허용되지 않는 설정이 있어요",

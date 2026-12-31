@@ -24,8 +24,8 @@ from app.deps import Admin, Config, Db, User, audit, require_app_header
 router = APIRouter(prefix="/api")
 
 PROTOCOLS = ("rdp", "ssh")
-# 운영체제별로 접속할 수 있는 방식. macOS는 VNC를 지원할 때 추가한다
-OS_PROTOCOLS = {"linux": ("rdp", "ssh"), "windows": ("rdp",)}
+# 운영체제별로 접속할 수 있는 방식. macOS는 VNC를 지원할 때 채운다(지금은 접속 방식이 없어 등록할 수 없다)
+OS_PROTOCOLS = {"linux": ("rdp", "ssh"), "windows": ("rdp",), "macos": ()}
 DEFAULT_PORTS = {"rdp": 3389, "ssh": 22}
 
 # 화면 크기는 기본적으로 접속할 때 브라우저가 정한다. 고정하려면 rdp 고급 설정에 width, height를 함께 준다.
@@ -100,9 +100,9 @@ class ProtocolIn(BaseModel):
 class RdpIn(ProtocolIn):
     # 고정 해상도일 때 화면을 창에 맞춰 채울지(True), 원래 크기로 보여줄지(False)
     fit: bool = True
-    # 오른쪽 Alt 자리의 한/영 키를 Alt_R로 바꿔 보낸다. Guacamole 1.6.0의 RDP는 Hangul 키를 전달하지 못해서
-    # 원격 PC의 한/영 전환 키를 Alt_R로 설정해 쓰는 경우를 위한 것이다 (docs/architecture.md)
-    hangul_alt_r: bool = True
+    # 한/영 키를 원격에 어떤 키로 보낼지. Guacamole 1.6.0의 RDP는 Hangul 키를 전달하지 못해서(키맵에 없다)
+    # 원격 PC의 한/영 전환 키로 설정한 키(Alt_R, Control_R)로 바꿔 보낸다. none이면 바꾸지 않는다 (docs/architecture.md)
+    hangul_key: Literal["alt_r", "ctrl_r", "none"] = "alt_r"
 
 
 class SshIn(ProtocolIn):
@@ -112,7 +112,7 @@ class SshIn(ProtocolIn):
 
 class MachineBody(BaseModel):
     name: str
-    os: Literal["linux", "windows"] = "linux"
+    os: Literal["linux", "windows", "macos"] = "linux"
     hostname: str
     username: str = ""
     password: str | None = None
@@ -136,6 +136,8 @@ class MachineBody(BaseModel):
 
     @model_validator(mode="after")
     def _check(self):
+        if not OS_PROTOCOLS[self.os]:
+            raise ValueError("os_not_supported")
         if self.rdp is None and self.ssh is None:
             raise ValueError("protocol_required")
         for protocol in PROTOCOLS:
@@ -250,7 +252,7 @@ def apply(machine: Machine, body: MachineBody, key: str) -> None:
         merge(protocol, conf)
         setattr(machine, protocol, {
             "port": conf.port or DEFAULT_PORTS[protocol], "username": conf.username, "parameters": conf.parameters,
-            **({"fit": conf.fit, "hangul_alt_r": conf.hangul_alt_r} if isinstance(conf, RdpIn) else {}),
+            **({"fit": conf.fit, "hangul_key": conf.hangul_key} if isinstance(conf, RdpIn) else {}),
         })
 
     machine.name = body.name
@@ -357,7 +359,7 @@ def issue_token(machine_id: int, prompt: Prompt, request: Request, db: Db, user:
         "token": token, "data_source": "json", "connection_id": connection_id, "fixed_size": fixed,
         "os": machine.os,
         # 화면이 한/영 키와 Ctrl+Alt+Del 버튼을 어떻게 다룰지 정하는 값
-        "hangul_alt_r": protocol == "rdp" and machine.rdp.get("hangul_alt_r", True),
+        "hangul_key": machine.rdp.get("hangul_key", "alt_r") if protocol == "rdp" else "none",
     }
 
 

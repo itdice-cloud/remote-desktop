@@ -7,8 +7,8 @@ Last Updated: 2026-12-31
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref } from "vue";
 import { api, ApiError } from "../api";
-import { cleanName, emptyForm, explainCode, NAME_RULE, OS_LABEL, OS_PROTOCOLS, toBody, toForm, validate, type FormErrors, type MachineForm } from "../machineForm";
-import type { MachineDetail, Os } from "../types";
+import { cleanName, emptyForm, explainCode, NAME_RULE, HANGUL_KEY_LABEL, OS_LABEL, OS_PROTOCOLS, toBody, toForm, validate, type FormErrors, type MachineForm } from "../machineForm";
+import type { HangulKey, MachineDetail, Os } from "../types";
 import Disclosure from "./Disclosure.vue";
 import SecretField from "./SecretField.vue";
 
@@ -49,8 +49,10 @@ function setOs(os: Os) {
   if (!allowed.includes("ssh")) form.ssh.enabled = false;
   if (!allowed.includes("rdp")) form.rdp.enabled = false;
   else if (!allowed.includes("ssh")) form.rdp.enabled = true; // RDP만 받는 운영체제는 RDP를 항상 켠다
+  if (allowed.length === 0) errors.value = {};
 }
 const allowsSsh = computed(() => OS_PROTOCOLS[form.os].includes("ssh"));
+const unsupported = computed(() => OS_PROTOCOLS[form.os].length === 0); // macOS: 접속 방식이 아직 없다
 
 const editing = computed(() => base.value !== null);
 const stored = (key: string) => base.value?.secrets_set.includes(key) ?? false;
@@ -137,8 +139,12 @@ async function submit() {
           <div class="ids-segmented" role="group" aria-labelledby="m-os-label">
             <button v-for="(label, os) in OS_LABEL" :key="os" type="button" :aria-pressed="form.os === os" @click="setOs(os as Os)">{{ label }}</button>
           </div>
-          <small>{{ allowsSsh ? "RDP(원격 데스크톱)와 SSH(터미널)로 접속해요" : "RDP(원격 데스크톱)로 접속해요" }}</small>
+          <small>{{ unsupported ? "접속 방식(VNC)을 아직 지원하지 않아요" : allowsSsh ? "RDP(원격 데스크톱)와 SSH(터미널)로 접속해요" : "RDP(원격 데스크톱)로 접속해요" }}</small>
         </div>
+        <div v-if="unsupported" class="ids-alert ids-alert--warn" role="status">
+          <b>macOS는 아직 지원하지 않아요</b><span>화면 공유(VNC)로 접속하는 기능을 준비하고 있어요. 지원하면 이 PC를 등록할 수 있어요.</span>
+        </div>
+        <template v-if="!unsupported">
         <div class="ids-field ids-field--required" :class="{ 'ids-field--invalid': errors.name }">
           <label class="ids-field__label" for="m-name">이름</label>
           <input
@@ -162,9 +168,10 @@ async function submit() {
           <small>{{ allowsSsh ? "RDP와 SSH가 같이 쓰는 계정이에요" : "RDP에서 쓰는 계정이에요" }}</small>
         </div>
         <SecretField id="m-pw" v-model="form.password" v-model:clear="form.clearPassword" label="비밀번호" :stored="stored('password')" />
+        </template>
       </fieldset>
 
-      <fieldset class="ids-fieldset">
+      <fieldset v-if="!unsupported" class="ids-fieldset">
         <legend>깨우기 (WOL)</legend>
         <label class="ids-switch"><input v-model="form.wolEnabled" type="checkbox" role="switch" /><i></i>꺼진 PC를 접속할 때 깨워요</label>
         <template v-if="form.wolEnabled">
@@ -197,9 +204,9 @@ async function submit() {
         </template>
       </fieldset>
 
-      <div v-if="errors.protocol" class="ids-alert ids-alert--err" role="alert"><span>{{ errors.protocol }}</span></div>
+      <div v-if="errors.protocol && !unsupported" class="ids-alert ids-alert--err" role="alert"><span>{{ errors.protocol }}</span></div>
 
-      <fieldset class="ids-fieldset">
+      <fieldset v-if="!unsupported" class="ids-fieldset">
         <legend>RDP (원격 데스크톱)</legend>
         <label v-if="allowsSsh" class="ids-switch"><input v-model="form.rdp.enabled" type="checkbox" role="switch" /><i></i>RDP 사용</label>
         <template v-if="form.rdp.enabled">
@@ -250,8 +257,11 @@ async function submit() {
           </template>
 
           <div class="ids-field">
-            <label class="ids-switch"><input v-model="form.rdp.hangulAltR" type="checkbox" role="switch" /><i></i>한/영 키를 Alt_R로 보내요</label>
-            <small>오른쪽 Alt 자리의 한/영 키를 누르면 원격에 오른쪽 Alt(Alt_R)로 전달해요. 원격 PC의 한/영 전환 키가 Alt_R일 때 켜요.</small>
+            <label class="ids-field__label" for="m-rdp-hangul">한/영 키</label>
+            <select id="m-rdp-hangul" v-model="form.rdp.hangulKey" class="ids-input">
+              <option v-for="(label, key) in HANGUL_KEY_LABEL" :key="key" :value="(key as HangulKey)">{{ label }}</option>
+            </select>
+            <small>한/영 키를 누르면 원격에 이 키로 보내요. 원격 PC의 한/영 전환 키와 같게 맞춰요. Hangul 키는 RDP로 전달되지 않아서 그대로 두면 전환되지 않을 수 있어요.</small>
           </div>
 
           <Disclosure id="m-rdp-advanced" v-model="form.rdp.advanced">
@@ -334,7 +344,7 @@ async function submit() {
 
     <div class="ids-drawer__foot">
       <button class="ids-btn ids-btn--ghost" type="button" data-ids-close>취소</button>
-      <button class="ids-btn ids-btn--primary" type="submit" form="machine-form" :aria-busy="busy">
+      <button class="ids-btn ids-btn--primary" type="submit" form="machine-form" :aria-busy="busy" :disabled="unsupported">
         <span v-if="busy" class="ids-spinner" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{{ editing ? "저장" : "추가" }}
       </button>
     </div>

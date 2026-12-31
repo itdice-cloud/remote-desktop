@@ -203,7 +203,10 @@ def test_os_defaults_to_linux_and_limits_protocols(app):
 
     # Windows는 SSH를 받지 않고, 모르는 운영체제도 받지 않는다
     assert client.post("/api/machines", json=MACHINE | {"name": "win2", "os": "windows"}).status_code == 422
-    assert client.post("/api/machines", json=MACHINE | {"name": "mac", "os": "macos", "ssh": None}).status_code == 422
+    assert client.post("/api/machines", json=MACHINE | {"name": "bsd", "os": "freebsd", "ssh": None}).status_code == 422
+    # macOS는 아직 접속 방식이 없어서 등록할 수 없다
+    mac = client.post("/api/machines", json=MACHINE | {"name": "mac", "os": "macos", "ssh": None})
+    assert mac.status_code == 422 and "os_not_supported" in mac.text
     # 바꿔서 저장할 때도 같은 규칙
     assert client.put("/api/machines/1", json=MACHINE | {"os": "windows"}).status_code == 422
     assert client.put("/api/machines/1", json=MACHINE | {"os": "windows", "ssh": None}).json()["os"] == "windows"
@@ -212,10 +215,14 @@ def test_os_defaults_to_linux_and_limits_protocols(app):
 def test_hangul_key_option_is_saved_and_reported(app, monkeypatch):
     monkeypatch.setattr(guac_token, "request_token", lambda url, data: "TOKEN")
     client = client_for(app, "admin")
-    client.post("/api/machines", json=MACHINE | {"rdp": {"port": 1, "hangul_alt_r": False}})
-    assert client.get("/api/machines/1").json()["rdp"]["hangul_alt_r"] is False
-    assert client.post("/api/machines/1/token", json={"protocol": "rdp"}).json()["hangul_alt_r"] is False
-    assert client.post("/api/machines/1/token", json={"protocol": "ssh"}).json()["hangul_alt_r"] is False  # SSH에는 해당 없음
+    client.post("/api/machines", json=MACHINE | {"rdp": {"port": 1, "hangul_key": "ctrl_r"}})
+    assert client.get("/api/machines/1").json()["rdp"]["hangul_key"] == "ctrl_r"
+    assert client.post("/api/machines/1/token", json={"protocol": "rdp"}).json()["hangul_key"] == "ctrl_r"
+    assert client.post("/api/machines/1/token", json={"protocol": "ssh"}).json()["hangul_key"] == "none"  # SSH에는 해당 없음
+    # 모르는 값은 받지 않고, 값을 안 주면 Alt_R
+    assert client.put("/api/machines/1", json=MACHINE | {"rdp": {"port": 1, "hangul_key": "f13"}}).status_code == 422
+    client.put("/api/machines/1", json=MACHINE | {"rdp": {"port": 1}})
+    assert client.get("/api/machines/1").json()["rdp"]["hangul_key"] == "alt_r"
 
 
 def test_old_database_gets_os_column(tmp_path):
@@ -262,7 +269,7 @@ def test_token_builds_parameters_per_protocol(app, monkeypatch):
     rdp = client.post("/api/machines/1/token", json={"protocol": "rdp"})
     assert rdp.json() == {
         "token": "TOKEN", "data_source": "json", "connection_id": "main-rdp", "fixed_size": None,
-        "os": "linux", "hangul_alt_r": True,
+        "os": "linux", "hangul_key": "alt_r",
     }
     ssh = client.post("/api/machines/1/token", json={"protocol": "ssh"})
     assert ssh.json()["connection_id"] == "main-ssh"

@@ -5,6 +5,8 @@
  * Last Updated: 2026-12-31
  */
 
+import type { HangulKey } from "./types";
+
 // Guacamole.Client.State
 export const STATE = { IDLE: 0, CONNECTING: 1, WAITING: 2, CONNECTED: 3, DISCONNECTING: 4, DISCONNECTED: 5 } as const;
 
@@ -12,8 +14,8 @@ export interface TokenInfo {
   token: string;
   /** 접속하는 PC의 운영체제 */
   os: "linux" | "windows";
-  /** 한/영 키를 Alt_R로 보낸다 (RDP) */
-  hangul_alt_r: boolean;
+  /** 한/영 키를 원격에 보낼 키 (RDP) */
+  hangul_key: HangulKey;
   data_source: string;
   connection_id: string;
   /** 고정 해상도로 접속하는 PC면 그 크기. 없으면 브라우저 창 크기를 따른다 */
@@ -35,12 +37,12 @@ const CTRL = 0xffe3;
 const ALT = 0xffe9;
 const DELETE = 0xffff;
 const SHIFT = 0xffe1;
-// 한/영 키: 브라우저는 key "HangulMode", code "AltRight"로 알려 주고 라이브러리는 Hangul(0xFF31)을 보낸다.
-// 원격 PC의 한/영 전환 키를 Alt_R(0xFFEA)로 설정해 쓰는 경우가 많아서, 오른쪽 Alt 자리의 한/영 키는 Alt_R로 보낸다
+// 한/영 키: 브라우저는 key "HangulMode"로 알려 주고(code는 키보드에 따라 AltRight 등) 라이브러리는 Hangul(0xFF31)을 보낸다.
+// Guacamole 1.6.0의 RDP 키맵에는 Hangul이 없어 원격에 전달되지 않는다. 그래서 원격 PC의 한/영 전환 키로 설정한 키로 바꿔 보낸다
 export const KEYSYM_HANGUL = 0xff31;
-export const KEYSYM_ALT_R = 0xffea;
-export function isHangulOnAltRight(event: Pick<KeyboardEvent, "key" | "code">): boolean {
-  return event.key === "HangulMode" && event.code === "AltRight";
+export const HANGUL_KEYSYM: Record<Exclude<HangulKey, "none">, number> = { alt_r: 0xffea, ctrl_r: 0xffe4 };
+export function isHangulKey(event: Pick<KeyboardEvent, "key">): boolean {
+  return event.key === "HangulMode";
 }
 
 const PASTE_WAIT_MS = 150; // 붙여넣기 이벤트를 기다리는 시간. 오지 않으면 키만 전달한다
@@ -85,9 +87,9 @@ export class RemoteScreen {
   private readonly element: HTMLElement;
   private active = true;
   private pendingPaste: { keysym: number; shift: boolean; timer: ReturnType<typeof setTimeout> } | null = null;
-  /** 오른쪽 Alt 자리의 한/영 키를 Alt_R로 바꿔 보낼지. 접속 설정(PC)이 정한다 */
-  hangulAltR = true;
-  private hangulAsAltRight = false; // 지금 누른 Hangul 키가 오른쪽 Alt 자리의 한/영 키이면 true (뗄 때도 같은 키로 보낸다)
+  /** 한/영 키를 보낼 키. 접속 설정(PC)이 정한다 */
+  hangulKey: HangulKey = "alt_r";
+  private hangulSent: number | null = null; // 지금 누르고 있는 한/영 키를 바꿔 보낸 키 (뗄 때도 같은 키로 보낸다)
   private readonly held = new Set<string>(); // 눌려 있는 Ctrl, Shift (원격에 이미 전달된 것)
   private readonly handlers: RemoteHandlers;
 
@@ -138,13 +140,13 @@ export class RemoteScreen {
     // 화면에 포커스가 있을 때만 키 입력을 원격으로 보낸다
     this.keyboard = new Guacamole.Keyboard(focusTarget);
     this.keyboard.onkeydown = (keysym) => {
-      this.client.sendKeyEvent(1, keysym === KEYSYM_HANGUL && this.hangulAsAltRight ? KEYSYM_ALT_R : keysym);
+      this.client.sendKeyEvent(1, keysym === KEYSYM_HANGUL && this.hangulSent !== null ? this.hangulSent : keysym);
       return false;
     };
     this.keyboard.onkeyup = (keysym) => {
-      const remap = keysym === KEYSYM_HANGUL && this.hangulAsAltRight;
-      if (remap) this.hangulAsAltRight = false;
-      this.client.sendKeyEvent(0, remap ? KEYSYM_ALT_R : keysym);
+      const remap = keysym === KEYSYM_HANGUL ? this.hangulSent : null;
+      if (remap !== null) this.hangulSent = null;
+      this.client.sendKeyEvent(0, remap ?? keysym);
     };
     focusTarget.addEventListener("blur", this.releaseKeys);
     this.focusTarget = focusTarget;
@@ -154,11 +156,11 @@ export class RemoteScreen {
   private readonly releaseKeys = () => {
     this.held.clear();
     this.keyboard.reset(); // 눌려 있던 키의 뗌이 여기서 전달되므로, 한/영 표시는 그 뒤에 지운다
-    this.hangulAsAltRight = false;
+    this.hangulSent = null;
   };
 
   private readonly onKeyDown = (event: KeyboardEvent) => {
-    if (this.hangulAltR && isHangulOnAltRight(event)) this.hangulAsAltRight = true;
+    if (this.hangulKey !== "none" && isHangulKey(event)) this.hangulSent = HANGUL_KEYSYM[this.hangulKey];
     if (event.key === "Control" || event.key === "Shift") this.held.add(event.code);
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "v") return;
     event.stopImmediatePropagation(); // 기본 동작은 막지 않아야 paste 이벤트가 난다
