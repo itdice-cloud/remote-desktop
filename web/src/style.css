@@ -21,6 +21,3 @@
 html[data-ids-immersive] .rd-viewer-main { height: 100dvh; padding: 8px; }
 .rd-screen { line-height: 0; }
 .rd-overlay { width: min(100%, 28rem); color: var(--ids-color-fg); }
-
-/* 원격 화면은 키 입력을 받는 면이라 입력하는 동안 포커스 테두리가 계속 보이면 거슬린다. 연결 상태는 도구줄이 알려 준다 */
-.ids-viewer:focus-visible { outline: none; }

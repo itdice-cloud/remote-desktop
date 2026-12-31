@@ -346,7 +346,15 @@ onBeforeUnmount(() => {
       <button class="ids-btn ids-btn--danger ids-btn--sm" type="button" @click="leave">{{ connected ? "연결 끊기" : phase === "failed" ? "닫기" : "취소" }}</button>
     </div>
 
-    <div id="screen" ref="viewerEl" class="ids-viewer" tabindex="0" @focus="syncLocalClipboard">
+    <!-- tabindex가 있으면 IDS가 포커스가 없을 때 안내 칩을 그린다. 연결 전 진행 화면에는 필요 없으므로 연결된 뒤에만 준다 -->
+    <div
+      id="screen"
+      ref="viewerEl"
+      class="ids-viewer"
+      :tabindex="connected ? 0 : undefined"
+      aria-label="원격 화면"
+      @focus="syncLocalClipboard"
+    >
       <div v-show="connected" ref="mountEl" class="rd-screen"></div>
 
       <section v-if="!connected" class="ids-card rd-overlay" aria-live="polite">
