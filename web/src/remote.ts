@@ -12,6 +12,8 @@ export interface TokenInfo {
   token: string;
   data_source: string;
   connection_id: string;
+  /** 고정 해상도로 접속하는 PC면 그 크기. 없으면 브라우저 창 크기를 따른다 */
+  fixed_size: { width: number; height: number } | null;
 }
 
 export interface RemoteHandlers {
@@ -41,8 +43,8 @@ export function connectQuery(info: TokenInfo, width: number, height: number): st
     GUAC_DATA_SOURCE: info.data_source,
     GUAC_ID: info.connection_id,
     GUAC_TYPE: "c",
-    GUAC_WIDTH: String(Math.max(width, 320)),
-    GUAC_HEIGHT: String(Math.max(height, 240)),
+    GUAC_WIDTH: String(info.fixed_size?.width ?? Math.max(width, 320)),
+    GUAC_HEIGHT: String(info.fixed_size?.height ?? Math.max(height, 240)),
     GUAC_DPI: "96",
   });
   query.append("GUAC_IMAGE", "image/png");

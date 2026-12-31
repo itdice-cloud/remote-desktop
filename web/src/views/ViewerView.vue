@@ -41,6 +41,7 @@ let remote: RemoteScreen | null = null;
 let stopProbe: (() => void) | null = null;
 let run = 0;
 let disposed = false;
+let fixedSize = false; // 고정 해상도면 창 크기가 바뀌어도 원격 크기를 다시 보내지 않는다
 let lastSynced = "";
 let clipboardWarned = false;
 let observer: ResizeObserver | undefined;
@@ -130,6 +131,7 @@ async function connect(mine: number) {
   step.value = 2;
   const info = await issueToken();
   if (disposed || mine !== run) return;
+  fixedSize = info.fixed_size !== null;
   await nextTick();
   const { width, height } = size();
   remote = new RemoteScreen(viewerEl.value!, mountEl.value!, {
@@ -202,6 +204,7 @@ function fitNow() {
 function onResize() {
   if (!connected.value) return;
   fitNow();
+  if (fixedSize) return;
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     const { width, height } = size();

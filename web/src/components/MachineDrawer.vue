@@ -1,0 +1,273 @@
+<!--
+File        : web/src/components/MachineDrawer.vue
+Description : PC 추가·수정 Drawer (관리자). 공통 정보는 한 번 입력하고 RDP, SSH는 켠 것만 추가 정보를 받는다
+Created     : 2026-12-31
+Last Updated: 2026-12-31
+-->
+<script setup lang="ts">
+import { computed, nextTick, reactive, ref } from "vue";
+import { api, ApiError } from "../api";
+import { emptyForm, explainCode, toBody, toForm, validate, type FormErrors, type MachineForm } from "../machineForm";
+import type { MachineDetail } from "../types";
+import SecretField from "./SecretField.vue";
+
+const emit = defineEmits<{ saved: [] }>();
+
+const KEY_MAX_BYTES = 64 * 1024;
+
+const dialog = ref<HTMLDialogElement | null>(null);
+const form = reactive<MachineForm>(emptyForm());
+const base = ref<MachineDetail | null>(null);
+const errors = ref<FormErrors>({});
+const failure = ref<string | null>(null);
+const keyNote = ref("");
+const busy = ref(false);
+
+const editing = computed(() => base.value !== null);
+const stored = (key: string) => base.value?.secrets_set.includes(key) ?? false;
+
+function open(detail: MachineDetail | null) {
+  base.value = detail;
+  Object.assign(form, detail ? toForm(detail) : emptyForm());
+  errors.value = {};
+  failure.value = null;
+  keyNote.value = "";
+  dialog.value?.showModal();
+}
+defineExpose({ open });
+
+async function readKey(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  if (file.size > KEY_MAX_BYTES) {
+    keyNote.value = "파일이 너무 커요. 개인 키 파일이 맞는지 확인해 주세요.";
+    form.ssh.privateKey = "";
+    return;
+  }
+  form.ssh.privateKey = await file.text();
+  form.ssh.clearKey = false;
+  keyNote.value = `${file.name}을 읽었어요`;
+}
+
+function explain(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 409) {
+      errors.value = { name: "이미 있는 이름이에요" };
+      return null;
+    }
+    if (error.status === 422) return [...new Set(error.codes.map(explainCode))].join(" ") || "입력값을 확인해 주세요";
+    if (error.status === 401) return "관리자만 할 수 있어요. 다시 로그인해 주세요.";
+  }
+  return "저장하지 못했어요. 잠시 후 다시 시도해 주세요.";
+}
+
+async function submit() {
+  if (busy.value) return;
+  failure.value = null;
+  errors.value = validate(form);
+  if (Object.keys(errors.value).length > 0) {
+    await nextTick();
+    dialog.value?.querySelector(".ids-field--invalid, .ids-alert--err")?.scrollIntoView({ block: "center" });
+    return;
+  }
+  busy.value = true;
+  const wasEditing = editing.value;
+  try {
+    const body = toBody(form, base.value);
+    if (base.value) await api("PUT", `/machines/${base.value.id}`, body);
+    else await api("POST", "/machines", body);
+    dialog.value?.close();
+    window.IDS?.toast(wasEditing ? "저장했어요" : "PC를 추가했어요");
+    emit("saved");
+  } catch (error) {
+    failure.value = explain(error);
+    await nextTick();
+    dialog.value?.querySelector(".ids-field--invalid, .ids-alert--err")?.scrollIntoView({ block: "center" });
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+
+<template>
+  <dialog id="machine-drawer" ref="dialog" class="ids-drawer" aria-labelledby="machine-title">
+    <div class="ids-drawer__head">
+      <h3 id="machine-title">{{ editing ? "PC 수정" : "PC 추가" }}</h3>
+      <button class="ids-btn ids-btn--ghost ids-btn--icon ids-btn--sm" type="button" data-ids-close aria-label="닫기">
+        <i class="ids-icon ids-icon--close" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <form id="machine-form" class="ids-drawer__body" novalidate @submit.prevent="submit">
+      <div v-if="failure" class="ids-alert ids-alert--err" role="alert"><b>저장하지 못했어요</b><span>{{ failure }}</span></div>
+
+      <fieldset class="ids-fieldset">
+        <legend>기본 정보</legend>
+        <div class="ids-field ids-field--required" :class="{ 'ids-field--invalid': errors.name }">
+          <label class="ids-field__label" for="m-name">이름</label>
+          <input
+            id="m-name" v-model="form.name" class="ids-input" autocomplete="off" placeholder="main-desktop"
+            :aria-invalid="errors.name ? true : undefined" aria-describedby="m-name-help"
+          />
+          <small id="m-name-help">{{ errors.name ?? "영문 소문자, 숫자, 하이픈" }}</small>
+        </div>
+        <div class="ids-field ids-field--required" :class="{ 'ids-field--invalid': errors.hostname }">
+          <label class="ids-field__label" for="m-host">주소</label>
+          <input
+            id="m-host" v-model="form.hostname" class="ids-input ids-input--mono" autocomplete="off" placeholder="192.168.0.10"
+            :aria-invalid="errors.hostname ? true : undefined" aria-describedby="m-host-help"
+          />
+          <small id="m-host-help">{{ errors.hostname ?? "IP 주소나 호스트 이름" }}</small>
+        </div>
+        <div class="ids-field">
+          <label class="ids-field__label" for="m-user">사용자 이름</label>
+          <input id="m-user" v-model="form.username" class="ids-input" autocomplete="off" />
+          <small>RDP와 SSH가 같이 쓰는 계정이에요</small>
+        </div>
+        <SecretField id="m-pw" v-model="form.password" v-model:clear="form.clearPassword" label="비밀번호" :stored="stored('password')" />
+        <label class="ids-check"><input v-model="form.advanced" type="checkbox" />고급 설정 보기</label>
+      </fieldset>
+
+      <fieldset class="ids-fieldset">
+        <legend>깨우기 (WOL)</legend>
+        <label class="ids-switch"><input v-model="form.wolEnabled" type="checkbox" role="switch" /><i></i>꺼진 PC를 접속할 때 깨워요</label>
+        <template v-if="form.wolEnabled">
+          <div class="ids-field ids-field--required" :class="{ 'ids-field--invalid': errors.wolMac }">
+            <label class="ids-field__label" for="m-mac">MAC 주소</label>
+            <input
+              id="m-mac" v-model="form.wolMac" class="ids-input ids-input--mono" autocomplete="off" placeholder="AA:BB:CC:DD:EE:FF"
+              :aria-invalid="errors.wolMac ? true : undefined" aria-describedby="m-mac-help"
+            />
+            <small id="m-mac-help">{{ errors.wolMac ?? "PC의 랜카드 주소예요" }}</small>
+          </div>
+          <div v-if="form.advanced" class="ids-fieldrow">
+            <div class="ids-field">
+              <label class="ids-field__label" for="m-wol-broadcast">브로드캐스트 주소</label>
+              <input id="m-wol-broadcast" v-model="form.wolBroadcast" class="ids-input ids-input--mono" autocomplete="off" />
+            </div>
+            <div class="ids-field" :class="{ 'ids-field--invalid': errors.wolPort }">
+              <label class="ids-field__label" for="m-wol-port">UDP 포트</label>
+              <input id="m-wol-port" v-model.number="form.wolPort" class="ids-input ids-input--mono" type="number" min="1" max="65535" inputmode="numeric" />
+              <small v-if="errors.wolPort">{{ errors.wolPort }}</small>
+            </div>
+          </div>
+        </template>
+      </fieldset>
+
+      <div v-if="errors.protocol" class="ids-alert ids-alert--err" role="alert"><span>{{ errors.protocol }}</span></div>
+
+      <fieldset class="ids-fieldset">
+        <legend>RDP (원격 데스크톱)</legend>
+        <label class="ids-switch"><input v-model="form.rdp.enabled" type="checkbox" role="switch" /><i></i>RDP 사용</label>
+        <template v-if="form.rdp.enabled">
+          <div class="ids-field" :class="{ 'ids-field--invalid': errors.rdpPort }">
+            <label class="ids-field__label" for="m-rdp-port">포트</label>
+            <input id="m-rdp-port" v-model.number="form.rdp.port" class="ids-input ids-input--mono" type="number" min="1" max="65535" inputmode="numeric" />
+            <small v-if="errors.rdpPort">{{ errors.rdpPort }}</small>
+          </div>
+          <label class="ids-check"><input v-model="form.rdp.separate" type="checkbox" />공통 계정과 다른 계정을 써요</label>
+          <template v-if="form.rdp.separate">
+            <div class="ids-field">
+              <label class="ids-field__label" for="m-rdp-user">RDP 사용자 이름</label>
+              <input id="m-rdp-user" v-model="form.rdp.username" class="ids-input" autocomplete="off" />
+            </div>
+            <SecretField id="m-rdp-pw" v-model="form.rdp.password" v-model:clear="form.rdp.clearPassword" label="RDP 비밀번호" :stored="stored('rdp.password')" />
+          </template>
+
+          <div class="ids-field" :class="{ 'ids-field--invalid': errors.resolution }">
+            <span class="ids-field__label" id="m-res-label">해상도</span>
+            <div class="ids-segmented" role="group" aria-labelledby="m-res-label">
+              <button type="button" :aria-pressed="form.rdp.resolution === 'auto'" @click="form.rdp.resolution = 'auto'">브라우저 크기에 맞춤</button>
+              <button type="button" :aria-pressed="form.rdp.resolution === 'fixed'" @click="form.rdp.resolution = 'fixed'">고정</button>
+            </div>
+            <small v-if="errors.resolution">{{ errors.resolution }}</small>
+            <small v-else-if="form.rdp.resolution === 'auto'">창 크기가 바뀌면 따라가요. PC가 지원하지 않으면 화면을 줄여서 보여줘요.</small>
+            <small v-else>고정하면 화면을 창에 맞게 줄여서 보여줘요.</small>
+          </div>
+          <div v-if="form.rdp.resolution === 'fixed'" class="ids-fieldrow">
+            <div class="ids-field">
+              <label class="ids-field__label" for="m-res-w">가로</label>
+              <input id="m-res-w" v-model.number="form.rdp.width" class="ids-input ids-input--mono" type="number" min="320" max="7680" inputmode="numeric" />
+            </div>
+            <div class="ids-field">
+              <label class="ids-field__label" for="m-res-h">세로</label>
+              <input id="m-res-h" v-model.number="form.rdp.height" class="ids-input ids-input--mono" type="number" min="240" max="4320" inputmode="numeric" />
+            </div>
+          </div>
+
+          <template v-if="form.advanced">
+            <div class="ids-fieldrow">
+              <div class="ids-field">
+                <label class="ids-field__label" for="m-rdp-security">보안 방식</label>
+                <select id="m-rdp-security" v-model="form.rdp.security" class="ids-input">
+                  <option value="any">자동</option><option value="nla">NLA</option><option value="tls">TLS</option><option value="rdp">RDP</option>
+                </select>
+              </div>
+              <div class="ids-field">
+                <label class="ids-field__label" for="m-rdp-depth">색 깊이</label>
+                <select id="m-rdp-depth" v-model="form.rdp.colorDepth" class="ids-input">
+                  <option value="">자동</option><option value="16">16비트</option><option value="24">24비트</option><option value="32">32비트</option>
+                </select>
+              </div>
+            </div>
+            <div class="ids-field">
+              <label class="ids-field__label" for="m-rdp-dpi">DPI</label>
+              <input id="m-rdp-dpi" v-model="form.rdp.dpi" class="ids-input ids-input--mono" inputmode="numeric" placeholder="자동 (96)" />
+            </div>
+            <label class="ids-switch"><input v-model="form.rdp.ignoreCert" type="checkbox" role="switch" /><i></i>인증서 오류를 무시해요</label>
+            <label class="ids-switch"><input v-model="form.rdp.disableGfx" type="checkbox" role="switch" /><i></i>그래픽 파이프라인을 꺼요 (xrdp 권장)</label>
+          </template>
+        </template>
+      </fieldset>
+
+      <fieldset class="ids-fieldset">
+        <legend>SSH (터미널)</legend>
+        <label class="ids-switch"><input v-model="form.ssh.enabled" type="checkbox" role="switch" /><i></i>SSH 사용</label>
+        <template v-if="form.ssh.enabled">
+          <div class="ids-field" :class="{ 'ids-field--invalid': errors.sshPort }">
+            <label class="ids-field__label" for="m-ssh-port">포트</label>
+            <input id="m-ssh-port" v-model.number="form.ssh.port" class="ids-input ids-input--mono" type="number" min="1" max="65535" inputmode="numeric" />
+            <small v-if="errors.sshPort">{{ errors.sshPort }}</small>
+          </div>
+          <label class="ids-check"><input v-model="form.ssh.separate" type="checkbox" />공통 계정과 다른 계정을 써요</label>
+          <template v-if="form.ssh.separate">
+            <div class="ids-field">
+              <label class="ids-field__label" for="m-ssh-user">SSH 사용자 이름</label>
+              <input id="m-ssh-user" v-model="form.ssh.username" class="ids-input" autocomplete="off" />
+            </div>
+            <SecretField id="m-ssh-pw" v-model="form.ssh.password" v-model:clear="form.ssh.clearPassword" label="SSH 비밀번호" :stored="stored('ssh.password')" />
+          </template>
+
+          <div class="ids-field">
+            <span class="ids-field__label" id="m-key-label">개인 키 (선택)</span>
+            <label class="ids-file">
+              <input type="file" aria-labelledby="m-key-label" @change="readKey" />
+              <i class="ids-icon ids-icon--upload" aria-hidden="true"></i>
+              <span class="ids-file__text"><b>파일 선택</b><span class="ids-file__name">끌어다 놓거나 눌러서 선택해요</span></span>
+            </label>
+            <small v-if="keyNote">{{ keyNote }}</small>
+            <small v-else-if="stored('ssh.private-key') && !form.ssh.clearKey">저장된 키가 있어요. 바꿀 때만 선택해요.</small>
+            <label v-if="stored('ssh.private-key')" class="ids-check">
+              <input v-model="form.ssh.clearKey" type="checkbox" />저장된 키 지우기
+            </label>
+          </div>
+          <div v-if="form.ssh.privateKey" class="ids-field">
+            <label class="ids-field__label" for="m-ssh-pass">키 암호 (선택)</label>
+            <input id="m-ssh-pass" v-model="form.ssh.passphrase" class="ids-input" type="password" autocomplete="new-password" />
+          </div>
+          <div v-if="form.advanced" class="ids-field">
+            <label class="ids-field__label" for="m-ssh-font">글자 크기</label>
+            <input id="m-ssh-font" v-model.number="form.ssh.fontSize" class="ids-input ids-input--mono" type="number" min="6" max="48" inputmode="numeric" />
+          </div>
+        </template>
+      </fieldset>
+    </form>
+
+    <div class="ids-drawer__foot">
+      <button class="ids-btn ids-btn--ghost" type="button" data-ids-close>취소</button>
+      <button class="ids-btn ids-btn--primary" type="submit" form="machine-form" :aria-busy="busy">
+        <span v-if="busy" class="ids-spinner" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{{ editing ? "저장" : "추가" }}
+      </button>
+    </div>
+  </dialog>
+</template>

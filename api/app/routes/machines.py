@@ -26,7 +26,8 @@ router = APIRouter(prefix="/api")
 PROTOCOLS = ("rdp", "ssh")
 DEFAULT_PORTS = {"rdp": 3389, "ssh": 22}
 
-# 화면 크기는 접속할 때 브라우저가 정한다. wol-wait-time은 항상 0:
+# 화면 크기는 기본적으로 접속할 때 브라우저가 정한다. 고정하려면 rdp 고급 설정에 width, height를 함께 준다.
+# wol-wait-time은 항상 0:
 # guacd 1.6.0은 0보다 크면 접속 확인이 거짓 성공해서 WOL 패킷을 보내지 않는다 (docs/architecture.md)
 GUAC_DEFAULTS = {
     "rdp": {
@@ -42,7 +43,7 @@ ALLOWED_PARAMETERS = {
         "security", "ignore-cert", "disable-auth", "disable-gfx", "color-depth", "force-lossless", "cursor", "dpi",
         "enable-wallpaper", "enable-font-smoothing", "enable-theming", "enable-full-window-drag",
         "enable-desktop-composition", "enable-menu-animations", "resize-method", "server-layout", "timezone",
-        "disable-copy", "disable-paste", "domain", "console", "read-only",
+        "disable-copy", "disable-paste", "domain", "console", "read-only", "width", "height",
     },
     "ssh": {
         "font-name", "font-size", "scrollback", "color-scheme", "terminal-type", "server-alive-interval",
@@ -129,7 +130,20 @@ class MachineBody(BaseModel):
             unknown = set(conf.parameters) - ALLOWED_PARAMETERS[protocol] if conf else set()
             if unknown:
                 raise ValueError(f"parameter_not_allowed: {sorted(unknown)}")
+        _check_resolution(self.rdp.parameters if self.rdp else {})
         return self
+
+
+def _check_resolution(parameters: dict[str, str]) -> None:
+    """고정 해상도는 width와 height를 함께, 범위 안의 정수로 받는다"""
+    if "width" not in parameters and "height" not in parameters:
+        return
+    try:
+        width, height = int(parameters["width"]), int(parameters["height"])
+    except (KeyError, ValueError):
+        raise ValueError("resolution_invalid")
+    if not (320 <= width <= 7680 and 240 <= height <= 4320):
+        raise ValueError("resolution_invalid")
 
 
 class Prompt(BaseModel):
@@ -311,7 +325,11 @@ def issue_token(machine_id: int, prompt: Prompt, request: Request, db: Db, user:
     except (httpx.HTTPError, KeyError, ValueError):
         raise HTTPException(502, "guacamole_unavailable")
     audit(db, request, user.username, "connect", f"{machine.name}:{protocol}")
-    return {"token": token, "data_source": "json", "connection_id": connection_id}
+    # 고정 해상도면 화면이 창 크기를 다시 보내지 않게 알려 준다
+    fixed = None
+    if protocol == "rdp" and parameters.get("width") and parameters.get("height"):
+        fixed = {"width": int(parameters["width"]), "height": int(parameters["height"])}
+    return {"token": token, "data_source": "json", "connection_id": connection_id, "fixed_size": fixed}
 
 
 async def _online(host: str, port: int) -> bool:

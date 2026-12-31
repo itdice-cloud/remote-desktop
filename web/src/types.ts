@@ -25,3 +25,45 @@ export interface MachineStatus {
   online: boolean;
   protocols: Partial<Record<Protocol, boolean>>;
 }
+
+export interface Wol {
+  mac: string;
+  broadcast: string;
+  udp_port: number;
+}
+
+export interface ProtocolConfig {
+  port: number;
+  username: string;
+  parameters: Record<string, string>;
+}
+
+/** GET /api/machines/{id} (관리자). 비밀값은 내용 없이 저장 여부만 온다 */
+export interface MachineDetail {
+  id: number;
+  name: string;
+  hostname: string;
+  username: string;
+  wol: Wol | null;
+  rdp: ProtocolConfig | null;
+  ssh: ProtocolConfig | null;
+  secrets_set: string[];
+}
+
+/** POST/PUT 본문. 비밀값은 생략하면 유지, 빈 문자열이면 삭제 */
+export interface MachineInput {
+  name: string;
+  hostname: string;
+  username: string;
+  password?: string;
+  wol: Wol | null;
+  rdp: { port: number; username: string; password?: string; parameters: Record<string, string> } | null;
+  ssh: {
+    port: number;
+    username: string;
+    password?: string;
+    private_key?: string;
+    passphrase?: string;
+    parameters: Record<string, string>;
+  } | null;
+}

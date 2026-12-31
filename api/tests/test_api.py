@@ -194,7 +194,7 @@ def test_token_builds_parameters_per_protocol(app, monkeypatch):
     client = client_for(app, "user")
 
     rdp = client.post("/api/machines/1/token", json={"protocol": "rdp"})
-    assert rdp.json() == {"token": "TOKEN", "data_source": "json", "connection_id": "main-rdp"}
+    assert rdp.json() == {"token": "TOKEN", "data_source": "json", "connection_id": "main-rdp", "fixed_size": None}
     ssh = client.post("/api/machines/1/token", json={"protocol": "ssh"})
     assert ssh.json()["connection_id"] == "main-ssh"
 
@@ -210,6 +210,23 @@ def test_token_builds_parameters_per_protocol(app, monkeypatch):
     assert ssh_params["username"] == "ops" and ssh_params["password"] == "s3cret"  # SSH는 계정만 따로
     assert ssh_params["private-key"] == "KEY-BODY" and ssh_params["port"] == "2"
     assert decrypt_data(sent[1])["username"] == "user"
+
+
+def test_fixed_resolution_is_validated_and_reported(app, monkeypatch):
+    sent = []
+    monkeypatch.setattr(guac_token, "request_token", lambda url, data: sent.append(data) or "TOKEN")
+    client = client_for(app, "admin")
+    for bad in ({"width": "1920"}, {"width": "abc", "height": "1080"}, {"width": "100", "height": "100"}, {"width": "9000", "height": "1080"}):
+        response = client.post("/api/machines", json=MACHINE | {"name": "bad", "rdp": {"parameters": bad}})
+        assert response.status_code == 422, bad
+
+    created = client.post("/api/machines", json=MACHINE | {"rdp": {"parameters": {"width": "1920", "height": "1080"}}})
+    assert created.status_code == 201
+    token = client.post("/api/machines/1/token", json={"protocol": "rdp"}).json()
+    assert token["fixed_size"] == {"width": 1920, "height": 1080}
+    params = decrypt_data(sent[0])["connections"]["main-rdp"]["parameters"]
+    assert params["width"] == "1920" and params["height"] == "1080"
+    assert client.post("/api/machines/1/token", json={"protocol": "ssh"}).json()["fixed_size"] is None
 
 
 def test_token_prompt_overrides_and_disabled_protocol(app, monkeypatch):

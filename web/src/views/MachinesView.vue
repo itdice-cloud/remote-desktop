@@ -7,8 +7,10 @@ Last Updated: 2026-12-30
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api } from "../api";
+import MachineDrawer from "../components/MachineDrawer.vue";
+import { session } from "../session";
 import { relativeTime } from "../time";
-import type { MachineStatus, MachineSummary, Protocol } from "../types";
+import type { MachineDetail, MachineStatus, MachineSummary, Protocol } from "../types";
 
 const STATUS_INTERVAL_MS = 5000;
 
@@ -20,6 +22,36 @@ let timer: ReturnType<typeof setInterval> | undefined;
 
 const sorted = computed(() => [...(machines.value ?? [])].sort((a, b) => a.name.localeCompare(b.name, "ko")));
 const label: Record<Protocol, string> = { rdp: "RDP", ssh: "SSH" };
+
+// 관리자: PC 추가, 수정, 삭제
+const isAdmin = computed(() => session.user?.is_admin === true);
+const drawer = ref<InstanceType<typeof MachineDrawer> | null>(null);
+const menuTarget = ref<MachineSummary | null>(null);
+
+async function openEdit(machine: MachineSummary) {
+  try {
+    drawer.value?.open(await api<MachineDetail>("GET", `/machines/${machine.id}`));
+  } catch {
+    window.IDS?.toast("PC 정보를 불러오지 못했어요", { tone: "err" });
+  }
+}
+
+async function remove(machine: MachineSummary) {
+  const ok = await window.IDS?.confirm({
+    title: `'${machine.name}'을 삭제할까요?`,
+    message: "설정과 저장된 비밀번호가 지워져요. 되돌릴 수 없어요.",
+    confirm: "삭제",
+    tone: "danger",
+  });
+  if (!ok) return;
+  try {
+    await api("DELETE", `/machines/${machine.id}`);
+    window.IDS?.toast("삭제했어요", { tone: "info" });
+    await load();
+  } catch {
+    window.IDS?.toast("삭제하지 못했어요", { tone: "err" });
+  }
+}
 
 async function loadStatus() {
   try {
@@ -62,6 +94,11 @@ onBeforeUnmount(() => clearInterval(timer));
       <h1>원격 데스크톱</h1>
       <p v-if="machines">PC {{ machines.length }}대</p>
     </div>
+    <div v-if="isAdmin" class="ids-row">
+      <button class="ids-btn ids-btn--primary" type="button" @click="drawer?.open(null)">
+        <i class="ids-icon ids-icon--plus" aria-hidden="true"></i>PC 추가
+      </button>
+    </div>
   </div>
 
   <div v-if="failed" class="ids-alert ids-alert--err" role="alert">
@@ -78,7 +115,9 @@ onBeforeUnmount(() => clearInterval(timer));
     <div class="ids-empty">
       <span class="ids-logo ids-logo--mark" aria-hidden="true"></span>
       <b>등록된 PC가 없어요</b>
-      <span>관리자가 PC를 등록하면 여기에 표시돼요.</span>
+      <span v-if="isAdmin">첫 PC를 추가하면 여기에 표시돼요.</span>
+      <span v-else>관리자가 PC를 등록하면 여기에 표시돼요.</span>
+      <button v-if="isAdmin" class="ids-btn ids-btn--secondary ids-btn--sm" type="button" @click="drawer?.open(null)">PC 추가</button>
     </div>
   </div>
 
@@ -116,6 +155,14 @@ onBeforeUnmount(() => clearInterval(timer));
                   :to="`/machines/${machine.id}/${protocol}`"
                   :aria-label="`${machine.name} ${label[protocol]} 접속`"
                 >{{ label[protocol] }}</router-link>
+                <button
+                  v-if="isAdmin"
+                  class="ids-btn ids-btn--ghost ids-btn--icon ids-btn--sm"
+                  type="button"
+                  popovertarget="row-menu"
+                  :aria-label="`${machine.name} 더보기`"
+                  @click="menuTarget = machine"
+                ><i class="ids-icon ids-icon--more" aria-hidden="true"></i></button>
               </div>
             </td>
           </tr>
@@ -123,4 +170,10 @@ onBeforeUnmount(() => clearInterval(timer));
       </table>
     </div>
   </section>
+
+  <div v-if="isAdmin" id="row-menu" class="ids-menu" popover>
+    <button type="button" @click="menuTarget && openEdit(menuTarget)"><i class="ids-icon ids-icon--gear" aria-hidden="true"></i>편집</button>
+    <button type="button" @click="menuTarget && remove(menuTarget)"><i class="ids-icon ids-icon--trash" aria-hidden="true"></i>삭제</button>
+  </div>
+  <MachineDrawer v-if="isAdmin" ref="drawer" @saved="load" />
 </template>

@@ -1,0 +1,199 @@
+/*
+ * File        : web/src/machineForm.ts
+ * Description : PC 추가·수정 폼의 데이터 모델, api 본문 변환, 입력 검사
+ * Created     : 2026-12-31
+ * Last Updated: 2026-12-31
+ */
+import type { MachineDetail, MachineInput } from "./types";
+
+export interface ProtocolForm {
+  enabled: boolean;
+  port: number;
+  /** 공통 계정과 다른 계정을 쓴다 */
+  separate: boolean;
+  username: string;
+  password: string;
+  clearPassword: boolean;
+}
+
+export interface MachineForm {
+  name: string;
+  hostname: string;
+  username: string;
+  password: string;
+  clearPassword: boolean;
+  wolEnabled: boolean;
+  wolMac: string;
+  wolBroadcast: string;
+  wolPort: number;
+  advanced: boolean;
+  rdp: ProtocolForm & {
+    security: string;
+    ignoreCert: boolean;
+    disableGfx: boolean;
+    resolution: "auto" | "fixed";
+    width: number;
+    height: number;
+    colorDepth: string;
+    dpi: string;
+  };
+  ssh: ProtocolForm & {
+    privateKey: string;
+    clearKey: boolean;
+    passphrase: string;
+    fontSize: number;
+  };
+}
+
+export type FormErrors = Partial<Record<"name" | "hostname" | "wolMac" | "wolPort" | "rdpPort" | "sshPort" | "resolution" | "protocol", string>>;
+
+export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const MAC_PATTERN = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
+const HOST_PATTERN = /^[A-Za-z0-9._:-]{1,253}$/;
+
+const flag = (value: string | undefined, fallback: boolean) => (value === undefined ? fallback : value === "true");
+
+export function emptyForm(): MachineForm {
+  return {
+    name: "",
+    hostname: "",
+    username: "",
+    password: "",
+    clearPassword: false,
+    wolEnabled: false,
+    wolMac: "",
+    wolBroadcast: "255.255.255.255",
+    wolPort: 2304,
+    advanced: false,
+    rdp: {
+      enabled: true, port: 3389, separate: false, username: "", password: "", clearPassword: false,
+      security: "any", ignoreCert: true, disableGfx: true, resolution: "auto", width: 1920, height: 1080, colorDepth: "", dpi: "",
+    },
+    ssh: {
+      enabled: false, port: 22, separate: false, username: "", password: "", clearPassword: false,
+      privateKey: "", clearKey: false, passphrase: "", fontSize: 14,
+    },
+  };
+}
+
+export function toForm(detail: MachineDetail): MachineForm {
+  const form = emptyForm();
+  form.name = detail.name;
+  form.hostname = detail.hostname;
+  form.username = detail.username;
+  if (detail.wol) {
+    form.wolEnabled = true;
+    form.wolMac = detail.wol.mac;
+    form.wolBroadcast = detail.wol.broadcast;
+    form.wolPort = detail.wol.udp_port;
+  }
+  const rdp = detail.rdp;
+  form.rdp.enabled = rdp !== null;
+  if (rdp) {
+    const p = rdp.parameters;
+    Object.assign(form.rdp, {
+      port: rdp.port, separate: rdp.username !== "" || detail.secrets_set.includes("rdp.password"), username: rdp.username,
+      security: p.security ?? "any", ignoreCert: flag(p["ignore-cert"], true), disableGfx: flag(p["disable-gfx"], true),
+      colorDepth: p["color-depth"] ?? "", dpi: p.dpi ?? "",
+    });
+    if (p.width && p.height) Object.assign(form.rdp, { resolution: "fixed", width: Number(p.width), height: Number(p.height) });
+  }
+  const ssh = detail.ssh;
+  form.ssh.enabled = ssh !== null;
+  if (ssh) {
+    Object.assign(form.ssh, {
+      port: ssh.port, separate: ssh.username !== "" || detail.secrets_set.includes("ssh.password"), username: ssh.username,
+      fontSize: Number(ssh.parameters["font-size"] ?? 14),
+    });
+  }
+  form.advanced = rdp !== null && (rdp.parameters.width !== undefined || rdp.parameters["color-depth"] !== undefined || rdp.parameters.dpi !== undefined);
+  return form;
+}
+
+export function validate(form: MachineForm): FormErrors {
+  const errors: FormErrors = {};
+  if (!NAME_PATTERN.test(form.name)) errors.name = "영문 소문자, 숫자, 하이픈으로 63자까지 써요";
+  if (!HOST_PATTERN.test(form.hostname)) errors.hostname = "IP 주소나 호스트 이름을 입력해 주세요";
+  const port = (n: number) => Number.isInteger(n) && n >= 1 && n <= 65535;
+  if (form.rdp.enabled && !port(form.rdp.port)) errors.rdpPort = "1~65535 사이로 입력해 주세요";
+  if (form.ssh.enabled && !port(form.ssh.port)) errors.sshPort = "1~65535 사이로 입력해 주세요";
+  if (form.wolEnabled) {
+    if (!MAC_PATTERN.test(form.wolMac)) errors.wolMac = "AA:BB:CC:DD:EE:FF 형식으로 입력해 주세요";
+    if (!port(form.wolPort)) errors.wolPort = "1~65535 사이로 입력해 주세요";
+  }
+  if (form.rdp.enabled && form.rdp.resolution === "fixed") {
+    const { width, height } = form.rdp;
+    if (!(Number.isInteger(width) && Number.isInteger(height) && width >= 320 && width <= 7680 && height >= 240 && height <= 4320)) {
+      errors.resolution = "가로 320~7680, 세로 240~4320 사이로 입력해 주세요";
+    }
+  }
+  if (!form.rdp.enabled && !form.ssh.enabled) errors.protocol = "RDP나 SSH 중 하나는 켜야 해요";
+  return errors;
+}
+
+/** 비밀값: 입력했으면 값, 지우기를 눌렀으면 빈 문자열(삭제), 아니면 생략(유지) */
+function secret(value: string, clear: boolean): string | undefined {
+  return value ? value : clear ? "" : undefined;
+}
+
+function withParameters(base: Record<string, string> | undefined, changes: Record<string, string | null>): Record<string, string> {
+  const result = { ...base };
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === null || value === "") delete result[key];
+    else result[key] = value;
+  }
+  return result;
+}
+
+export function toBody(form: MachineForm, base: MachineDetail | null): MachineInput {
+  const had = (key: string) => base?.secrets_set.includes(key) ?? false;
+  const { rdp, ssh } = form;
+
+  return {
+    name: form.name.trim(),
+    hostname: form.hostname.trim(),
+    username: form.username.trim(),
+    password: secret(form.password, form.clearPassword),
+    wol: form.wolEnabled ? { mac: form.wolMac.trim(), broadcast: form.wolBroadcast.trim(), udp_port: form.wolPort } : null,
+    rdp: rdp.enabled
+      ? {
+          port: rdp.port,
+          username: rdp.separate ? rdp.username.trim() : "",
+          // 다른 계정을 껐으면 저장해 둔 별도 비밀번호는 지운다
+          password: rdp.separate ? secret(rdp.password, rdp.clearPassword) : had("rdp.password") ? "" : undefined,
+          parameters: withParameters(base?.rdp?.parameters, {
+            security: rdp.security,
+            "ignore-cert": String(rdp.ignoreCert),
+            "disable-gfx": String(rdp.disableGfx),
+            "color-depth": rdp.colorDepth,
+            dpi: rdp.dpi,
+            width: rdp.resolution === "fixed" ? String(rdp.width) : null,
+            height: rdp.resolution === "fixed" ? String(rdp.height) : null,
+          }),
+        }
+      : null,
+    ssh: ssh.enabled
+      ? {
+          port: ssh.port,
+          username: ssh.separate ? ssh.username.trim() : "",
+          password: ssh.separate ? secret(ssh.password, ssh.clearPassword) : had("ssh.password") ? "" : undefined,
+          private_key: secret(ssh.privateKey, ssh.clearKey),
+          passphrase: ssh.clearKey ? "" : ssh.passphrase || undefined,
+          parameters: withParameters(base?.ssh?.parameters, { "font-size": String(ssh.fontSize) }),
+        }
+      : null,
+  };
+}
+
+/** 서버가 돌려준 입력 오류 코드를 사용자 문구로 */
+export function explainCode(code: string): string {
+  const messages: Record<string, string> = {
+    name_invalid: "이름은 영문 소문자, 숫자, 하이픈만 쓸 수 있어요",
+    hostname_invalid: "주소 형식이 맞지 않아요",
+    mac_invalid: "MAC 주소 형식이 맞지 않아요",
+    protocol_required: "RDP나 SSH 중 하나는 켜야 해요",
+    resolution_invalid: "해상도 값이 범위를 벗어났어요",
+    parameter_not_allowed: "허용되지 않는 설정이 있어요",
+  };
+  return messages[code] ?? "입력값을 확인해 주세요";
+}

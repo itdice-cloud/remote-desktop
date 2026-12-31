@@ -8,9 +8,18 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly detail: string,
+    /** 입력 오류(422)에서 서버가 알려 준 항목별 메시지 코드 (예: name_invalid) */
+    readonly codes: string[] = [],
   ) {
     super(`${status} ${detail}`);
   }
+}
+
+function validationCodes(detail: unknown): string[] {
+  if (!Array.isArray(detail)) return [];
+  return detail
+    .map((item) => (typeof item?.msg === "string" ? item.msg.replace(/^Value error, /, "").split(":")[0] : ""))
+    .filter(Boolean);
 }
 
 let onUnauthorized: () => void = () => {};
@@ -34,7 +43,7 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   if (!response.ok) {
     const detail = typeof data?.detail === "string" ? data.detail : "request_failed";
     if (response.status === 401 && detail === "unauthorized") onUnauthorized();
-    throw new ApiError(response.status, detail);
+    throw new ApiError(response.status, detail, validationCodes(data?.detail));
   }
   return data as T;
 }
