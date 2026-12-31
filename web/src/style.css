@@ -27,13 +27,8 @@
 /* 고정 해상도를 원래 크기로 보여줄 때: 영역보다 크면 스크롤한다 (safe center: 넘칠 때는 왼쪽·위쪽부터 보이게) */
 .ids-viewer.rd-actual { overflow: auto; place-items: safe center; }
 
-/* 계정 메뉴: 폭을 고정한다. IDS는 메뉴를 열 때의 폭으로 위치를 잡는데, 내용에 따라 폭이 열린 뒤에 늘어나면
-   오른쪽으로 밀려 화면 가장자리에서 잘린다(긴 이메일). 긴 글자는 줄을 바꿔서 보여준다 */
-.rd-account-menu { width: 280px; max-width: calc(100vw - 32px); }
-/* GitHub처럼 아바타 쪽에 붙여서 화면 안쪽으로 띄운다. IDS 메뉴 그림자는 40px 번지므로 오른쪽 가장자리(스크롤바)에서
-   32px 떨어뜨려 그림자가 스크롤바까지 넘어가지 않게 한다. IDS가 열 때 inline으로 넣는 left를 이 메뉴에서만 덮는다 */
-.rd-account-menu { left: auto !important; right: 32px; }
-@media (max-width: 720px) { .rd-account-menu { right: 16px; } }
+/* 계정 메뉴: 폭을 280px로 두어 긴 이메일은 줄을 바꿔서 보여준다. 위치와 가장자리 여백은 IDS(1.3.4~)가 잡는다 */
+.rd-account-menu { width: 280px; }
 .rd-account-head { flex-direction: column; align-items: flex-start; gap: 2px; overflow-wrap: anywhere; }
 .rd-account-head:hover { background: none; }
 .rd-badge-gap { margin-left: var(--ids-space-1); }

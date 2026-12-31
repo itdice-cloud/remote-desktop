@@ -1,4 +1,4 @@
-/*! itdice-design v1.3.3 | 생성 파일: scripts/build.py. 직접 고치지 않는다 */
+/*! itdice-design v1.3.5 | 생성 파일: scripts/build.py. 직접 고치지 않는다 */
 /*
  * File        : src/js/itdice-design.js
  * Description : 선택 동작. 의존성 없음. CSS만 써도 화면은 정상이다.
@@ -179,7 +179,12 @@
     const r = from.getBoundingClientRect();
     menu.style.position = "fixed";
     menu.style.margin = "0";
-    menu.style.left = Math.max(8, Math.min(r.left, root.clientWidth - menu.offsetWidth - 8)) + "px";
+    /* 폭은 왼쪽 끝(0)에서 가장 넓게 펼친 뒤 잰다. 버튼 위치에서 재면 남은 폭이 좁아 글자가 접힌 채로 재고,
+       위치를 옮긴 뒤 폭이 늘어나 오른쪽 가장자리(스크롤바)를 넘어간다. root.clientWidth는 스크롤바를 뺀 폭이다.
+       가장자리 여백 16px은 그림자(번짐 40px)가 스크롤바까지 번지지 않게 하는 값이다 */
+    menu.style.left = "0px";
+    const w = menu.offsetWidth;
+    menu.style.left = Math.max(16, Math.min(r.left, root.clientWidth - w - 16)) + "px";
     menu.style.top = (r.bottom + menu.offsetHeight + 12 > innerHeight ? r.top - menu.offsetHeight - 6 : r.bottom + 6) + "px";
   }, true);
 
