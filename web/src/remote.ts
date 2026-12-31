@@ -18,12 +18,17 @@ export interface RemoteHandlers {
   state(state: number): void;
   error(code: number, message: string): void;
   clipboard(text: string): void;
+  /** 이 PC에서 붙여넣은 글자를 원격으로 보냈다 */
+  pasted(text: string): void;
   resize(): void;
 }
 
 const CTRL = 0xffe3;
 const ALT = 0xffe9;
 const DELETE = 0xffff;
+const SHIFT = 0xffe1;
+const PASTE_WAIT_MS = 150; // 붙여넣기 이벤트를 기다리는 시간. 오지 않으면 키만 전달한다
+const PASTE_KEY_DELAY_MS = 40; // 원격이 클립보드를 받은 뒤에 붙여넣기 키를 누르게 한다
 
 function tunnelUrl(): string {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/tunnel`;
@@ -63,12 +68,16 @@ export class RemoteScreen {
   private readonly display: Guacamole.Display;
   private readonly element: HTMLElement;
   private active = true;
+  private pendingPaste: { keysym: number; shift: boolean; timer: ReturnType<typeof setTimeout> } | null = null;
+  private readonly held = new Set<string>(); // 눌려 있는 Ctrl, Shift (원격에 이미 전달된 것)
+  private readonly handlers: RemoteHandlers;
 
   /**
    * @param focusTarget 키 입력을 받을 요소(tabindex가 있어야 한다)
    * @param mount 원격 화면을 붙일 요소
    */
   constructor(focusTarget: HTMLElement, mount: HTMLElement, handlers: RemoteHandlers) {
+    this.handlers = handlers;
     this.tunnel = new Guacamole.WebSocketTunnel(tunnelUrl());
     this.client = new Guacamole.Client(this.tunnel);
     this.display = this.client.getDisplay();
@@ -100,6 +109,13 @@ export class RemoteScreen {
       this.client.sendMouseState(event.state, true);
     });
 
+    // 붙여넣기 단축키는 라이브러리가 기본 동작을 막아 브라우저의 paste 이벤트가 나지 않는다.
+    // 그래서 라이브러리보다 먼저 받아서, paste 이벤트로 얻은 글자를 원격 클립보드로 보낸 뒤 키를 전달한다 (권한 팝업이 필요 없다)
+    // 라이브러리가 키 이벤트를 캡처 단계에 연결하므로 같은 단계에서 먼저 등록해야 먼저 실행된다
+    focusTarget.addEventListener("keydown", this.onKeyDown, true);
+    focusTarget.addEventListener("keyup", this.onKeyUp, true);
+    focusTarget.addEventListener("paste", this.onPaste);
+
     // 화면에 포커스가 있을 때만 키 입력을 원격으로 보낸다
     this.keyboard = new Guacamole.Keyboard(focusTarget);
     this.keyboard.onkeydown = (keysym) => {
@@ -112,7 +128,58 @@ export class RemoteScreen {
   }
 
   private readonly focusTarget: HTMLElement;
-  private readonly releaseKeys = () => this.keyboard.reset();
+  private readonly releaseKeys = () => {
+    this.held.clear();
+    this.keyboard.reset();
+  };
+
+  private readonly onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Control" || event.key === "Shift") this.held.add(event.code);
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "v") return;
+    event.stopImmediatePropagation(); // 기본 동작은 막지 않아야 paste 이벤트가 난다
+    if (event.repeat || this.pendingPaste) return;
+
+    this.pendingPaste = {
+      keysym: event.key.charCodeAt(0), // 'v', Shift가 눌렸으면 'V'
+      shift: event.shiftKey,
+      timer: setTimeout(() => this.finishPaste(""), PASTE_WAIT_MS),
+    };
+  };
+
+  private readonly onKeyUp = (event: KeyboardEvent) => {
+    this.held.delete(event.code);
+  };
+
+  private readonly onPaste = (event: ClipboardEvent) => {
+    event.preventDefault();
+    this.finishPaste(event.clipboardData?.getData("text/plain") ?? "");
+  };
+
+  /** 붙여넣기 키를 누른다. 그 사이에 사용자가 수정키를 먼저 뗐거나 처음부터 안 눌렀으면 여기서 눌렀다 뗀다 */
+  private pressPaste(keysym: number, shift: boolean) {
+    if (!this.active) return;
+    const held = (...codes: string[]) => codes.some((code) => this.held.has(code));
+    const extra = [
+      ...(!held("ControlLeft", "ControlRight") ? [CTRL] : []),
+      ...(shift && !held("ShiftLeft", "ShiftRight") ? [SHIFT] : []),
+    ];
+    extra.forEach((key) => this.client.sendKeyEvent(1, key));
+    this.client.sendKeyEvent(1, keysym);
+    this.client.sendKeyEvent(0, keysym);
+    extra.reverse().forEach((key) => this.client.sendKeyEvent(0, key));
+  }
+
+  private finishPaste(text: string) {
+    const pending = this.pendingPaste;
+    if (!pending || !this.active) return;
+    clearTimeout(pending.timer);
+    this.pendingPaste = null;
+    if (text) {
+      this.sendClipboard(text);
+      this.handlers.pasted(text);
+    }
+    setTimeout(() => this.pressPaste(pending.keysym, pending.shift), text ? PASTE_KEY_DELAY_MS : 0);
+  }
 
   connect(query: string): void {
     this.client.connect(query);
@@ -148,6 +215,10 @@ export class RemoteScreen {
 
   dispose(): void {
     this.active = false;
+    clearTimeout(this.pendingPaste?.timer);
+    this.focusTarget.removeEventListener("keydown", this.onKeyDown, true);
+    this.focusTarget.removeEventListener("keyup", this.onKeyUp, true);
+    this.focusTarget.removeEventListener("paste", this.onPaste);
     this.focusTarget.removeEventListener("blur", this.releaseKeys);
     this.keyboard.onkeydown = null;
     this.keyboard.onkeyup = null;

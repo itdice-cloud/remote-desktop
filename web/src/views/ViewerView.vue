@@ -136,6 +136,9 @@ async function connect(mine: number) {
     state: onState,
     error: onError,
     clipboard: onRemoteClipboard,
+    pasted: (text) => {
+      lastSynced = text;
+    },
     resize: fitNow,
   });
   remote.connect(connectQuery(info, width, height));
@@ -206,7 +209,11 @@ function onResize() {
   }, RESIZE_DEBOUNCE_MS);
 }
 
-/** 이 PC에서 복사한 글자를 원격으로 보낸다 (화면에 포커스가 올 때) */
+/**
+ * 화면에 포커스가 올 때 이 PC의 클립보드를 원격으로 보내 본다 (마우스 우클릭 붙여넣기 같은 경우를 위해).
+ * 브라우저가 사용자 동작 없이는 읽기를 막을 수 있어서, 안 되면 조용히 넘어간다.
+ * Ctrl+V 붙여넣기는 이것과 상관없이 동작한다 (remote.ts).
+ */
 async function syncLocalClipboard() {
   if (!connected.value || !remote || !navigator.clipboard?.readText) return;
   try {
@@ -216,7 +223,7 @@ async function syncLocalClipboard() {
       remote.sendClipboard(text);
     }
   } catch {
-    toastOnce("브라우저가 클립보드를 읽지 못해요. 도구줄의 클립보드 버튼으로 보내 주세요.");
+    /* 권한이 없으면 넘어간다 */
   }
 }
 
@@ -375,7 +382,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <form id="clip-form" class="ids-drawer__body" method="dialog" @submit="sendDraft">
-      <p class="ids-muted">복사와 붙여넣기는 그냥 쓰면 돼요. 브라우저가 막을 때만 여기를 써요.</p>
+      <p class="ids-muted">Ctrl+V로 붙여넣고, 원격에서 복사한 글자는 이 PC에 바로 들어가요. 안 될 때만 여기를 써요.</p>
       <div class="ids-field">
         <label class="ids-field__label" for="clip-draft">원격으로 보내기</label>
         <textarea id="clip-draft" v-model="clipDraft" class="ids-input" rows="5" maxlength="20000"></textarea>
