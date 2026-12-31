@@ -7,7 +7,7 @@ Last Updated: 2026-12-31
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref } from "vue";
 import { api, ApiError } from "../api";
-import { emptyForm, explainCode, toBody, toForm, validate, type FormErrors, type MachineForm } from "../machineForm";
+import { cleanName, emptyForm, explainCode, NAME_RULE, toBody, toForm, validate, type FormErrors, type MachineForm } from "../machineForm";
 import type { MachineDetail } from "../types";
 import Disclosure from "./Disclosure.vue";
 import SecretField from "./SecretField.vue";
@@ -23,6 +23,24 @@ const errors = ref<FormErrors>({});
 const failure = ref<string | null>(null);
 const keyNote = ref("");
 const busy = ref(false);
+
+// 이름은 쓸 수 없는 글자를 입력하는 순간 지운다(대문자 등). 한글 입력기로 조합하는 중에는 끝난 뒤에 지운다
+function filterName(event: Event) {
+  const input = event.target as HTMLInputElement;
+  if ((event as InputEvent).isComposing) return;
+  const caret = input.selectionStart ?? input.value.length;
+  const cleaned = cleanName(input.value);
+  if (cleaned !== input.value) {
+    const next = cleanName(input.value.slice(0, caret)).length;
+    input.value = cleaned;
+    input.setSelectionRange(next, next);
+    errors.value = { ...errors.value, name: NAME_RULE };
+  } else if (errors.value.name === NAME_RULE) {
+    const { name: _cleared, ...rest } = errors.value;
+    errors.value = rest;
+  }
+  form.name = cleaned;
+}
 
 const editing = computed(() => base.value !== null);
 const stored = (key: string) => base.value?.secrets_set.includes(key) ?? false;
@@ -107,8 +125,9 @@ async function submit() {
         <div class="ids-field ids-field--required" :class="{ 'ids-field--invalid': errors.name }">
           <label class="ids-field__label" for="m-name">이름</label>
           <input
-            id="m-name" v-model="form.name" class="ids-input" autocomplete="off" placeholder="main-desktop"
+            id="m-name" :value="form.name" class="ids-input" autocomplete="off" maxlength="63" placeholder="main-desktop"
             :aria-invalid="errors.name ? true : undefined" aria-describedby="m-name-help"
+            @input="filterName" @compositionend="filterName"
           />
           <small id="m-name-help">{{ errors.name ?? "영문 소문자, 숫자, 하이픈" }}</small>
         </div>

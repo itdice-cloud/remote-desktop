@@ -57,6 +57,12 @@ export type FormErrors = Partial<
 
 export const DEFAULT_WAKE_SECONDS = 120;
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+export const NAME_RULE = "영문 소문자, 숫자, 하이픈만 쓸 수 있고 하이픈으로 시작할 수 없어요";
+
+/** 이름에 쓸 수 없는 글자(대문자, 공백, 한글 등)와 맨 앞의 하이픈을 지운다 */
+export function cleanName(value: string): string {
+  return value.replace(/[^a-z0-9-]/g, "").replace(/^-+/, "");
+}
 const MAC_PATTERN = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
 const HOST_PATTERN = /^[A-Za-z0-9._:-]{1,253}$/;
 
