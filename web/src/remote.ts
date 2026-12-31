@@ -31,6 +31,14 @@ const CTRL = 0xffe3;
 const ALT = 0xffe9;
 const DELETE = 0xffff;
 const SHIFT = 0xffe1;
+// 한/영 키: 브라우저는 key "HangulMode", code "AltRight"로 알려 주고 라이브러리는 Hangul(0xFF31)을 보낸다.
+// 원격 PC의 한/영 전환 키를 Alt_R(0xFFEA)로 설정해 쓰는 경우가 많아서, 오른쪽 Alt 자리의 한/영 키는 Alt_R로 보낸다
+export const KEYSYM_HANGUL = 0xff31;
+export const KEYSYM_ALT_R = 0xffea;
+export function isHangulOnAltRight(event: Pick<KeyboardEvent, "key" | "code">): boolean {
+  return event.key === "HangulMode" && event.code === "AltRight";
+}
+
 const PASTE_WAIT_MS = 150; // 붙여넣기 이벤트를 기다리는 시간. 오지 않으면 키만 전달한다
 const PASTE_KEY_DELAY_MS = 40; // 원격이 클립보드를 받은 뒤에 붙여넣기 키를 누르게 한다
 
@@ -73,6 +81,7 @@ export class RemoteScreen {
   private readonly element: HTMLElement;
   private active = true;
   private pendingPaste: { keysym: number; shift: boolean; timer: ReturnType<typeof setTimeout> } | null = null;
+  private hangulAsAltRight = false; // 지금 누른 Hangul 키가 오른쪽 Alt 자리의 한/영 키이면 true (뗄 때도 같은 키로 보낸다)
   private readonly held = new Set<string>(); // 눌려 있는 Ctrl, Shift (원격에 이미 전달된 것)
   private readonly handlers: RemoteHandlers;
 
@@ -123,10 +132,14 @@ export class RemoteScreen {
     // 화면에 포커스가 있을 때만 키 입력을 원격으로 보낸다
     this.keyboard = new Guacamole.Keyboard(focusTarget);
     this.keyboard.onkeydown = (keysym) => {
-      this.client.sendKeyEvent(1, keysym);
+      this.client.sendKeyEvent(1, keysym === KEYSYM_HANGUL && this.hangulAsAltRight ? KEYSYM_ALT_R : keysym);
       return false;
     };
-    this.keyboard.onkeyup = (keysym) => this.client.sendKeyEvent(0, keysym);
+    this.keyboard.onkeyup = (keysym) => {
+      const remap = keysym === KEYSYM_HANGUL && this.hangulAsAltRight;
+      if (remap) this.hangulAsAltRight = false;
+      this.client.sendKeyEvent(0, remap ? KEYSYM_ALT_R : keysym);
+    };
     focusTarget.addEventListener("blur", this.releaseKeys);
     this.focusTarget = focusTarget;
   }
@@ -134,10 +147,12 @@ export class RemoteScreen {
   private readonly focusTarget: HTMLElement;
   private readonly releaseKeys = () => {
     this.held.clear();
-    this.keyboard.reset();
+    this.keyboard.reset(); // 눌려 있던 키의 뗌이 여기서 전달되므로, 한/영 표시는 그 뒤에 지운다
+    this.hangulAsAltRight = false;
   };
 
   private readonly onKeyDown = (event: KeyboardEvent) => {
+    if (isHangulOnAltRight(event)) this.hangulAsAltRight = true;
     if (event.key === "Control" || event.key === "Shift") this.held.add(event.code);
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "v") return;
     event.stopImmediatePropagation(); // 기본 동작은 막지 않아야 paste 이벤트가 난다
