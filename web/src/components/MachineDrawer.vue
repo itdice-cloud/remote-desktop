@@ -7,8 +7,8 @@ Last Updated: 2026-12-31
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref } from "vue";
 import { api, ApiError } from "../api";
-import { cleanName, emptyForm, explainCode, NAME_RULE, toBody, toForm, validate, type FormErrors, type MachineForm } from "../machineForm";
-import type { MachineDetail } from "../types";
+import { cleanName, emptyForm, explainCode, NAME_RULE, OS_LABEL, OS_PROTOCOLS, toBody, toForm, validate, type FormErrors, type MachineForm } from "../machineForm";
+import type { MachineDetail, Os } from "../types";
 import Disclosure from "./Disclosure.vue";
 import SecretField from "./SecretField.vue";
 
@@ -41,6 +41,16 @@ function filterName(event: Event) {
   }
   form.name = cleaned;
 }
+
+// 운영체제를 바꾸면 그 운영체제가 받는 접속 방식만 남긴다 (Windows: RDP만)
+function setOs(os: Os) {
+  form.os = os;
+  const allowed = OS_PROTOCOLS[os];
+  if (!allowed.includes("ssh")) form.ssh.enabled = false;
+  if (!allowed.includes("rdp")) form.rdp.enabled = false;
+  else if (!allowed.includes("ssh")) form.rdp.enabled = true; // RDP만 받는 운영체제는 RDP를 항상 켠다
+}
+const allowsSsh = computed(() => OS_PROTOCOLS[form.os].includes("ssh"));
 
 const editing = computed(() => base.value !== null);
 const stored = (key: string) => base.value?.secrets_set.includes(key) ?? false;
@@ -122,6 +132,13 @@ async function submit() {
 
       <fieldset class="ids-fieldset">
         <legend>기본 정보</legend>
+        <div class="ids-field">
+          <span class="ids-field__label" id="m-os-label">운영체제</span>
+          <div class="ids-segmented" role="group" aria-labelledby="m-os-label">
+            <button v-for="(label, os) in OS_LABEL" :key="os" type="button" :aria-pressed="form.os === os" @click="setOs(os as Os)">{{ label }}</button>
+          </div>
+          <small>{{ allowsSsh ? "RDP(원격 데스크톱)와 SSH(터미널)로 접속해요" : "RDP(원격 데스크톱)로 접속해요" }}</small>
+        </div>
         <div class="ids-field ids-field--required" :class="{ 'ids-field--invalid': errors.name }">
           <label class="ids-field__label" for="m-name">이름</label>
           <input
@@ -142,7 +159,7 @@ async function submit() {
         <div class="ids-field">
           <label class="ids-field__label" for="m-user">사용자 이름</label>
           <input id="m-user" v-model="form.username" class="ids-input" autocomplete="off" />
-          <small>RDP와 SSH가 같이 쓰는 계정이에요</small>
+          <small>{{ allowsSsh ? "RDP와 SSH가 같이 쓰는 계정이에요" : "RDP에서 쓰는 계정이에요" }}</small>
         </div>
         <SecretField id="m-pw" v-model="form.password" v-model:clear="form.clearPassword" label="비밀번호" :stored="stored('password')" />
       </fieldset>
@@ -184,7 +201,7 @@ async function submit() {
 
       <fieldset class="ids-fieldset">
         <legend>RDP (원격 데스크톱)</legend>
-        <label class="ids-switch"><input v-model="form.rdp.enabled" type="checkbox" role="switch" /><i></i>RDP 사용</label>
+        <label v-if="allowsSsh" class="ids-switch"><input v-model="form.rdp.enabled" type="checkbox" role="switch" /><i></i>RDP 사용</label>
         <template v-if="form.rdp.enabled">
           <div class="ids-field" :class="{ 'ids-field--invalid': errors.rdpPort }">
             <label class="ids-field__label" for="m-rdp-port">포트</label>
@@ -232,6 +249,11 @@ async function submit() {
             </div>
           </template>
 
+          <div class="ids-field">
+            <label class="ids-switch"><input v-model="form.rdp.hangulAltR" type="checkbox" role="switch" /><i></i>한/영 키를 Alt_R로 보내요</label>
+            <small>오른쪽 Alt 자리의 한/영 키를 누르면 원격에 오른쪽 Alt(Alt_R)로 전달해요. 원격 PC의 한/영 전환 키가 Alt_R일 때 켜요.</small>
+          </div>
+
           <Disclosure id="m-rdp-advanced" v-model="form.rdp.advanced">
             <div class="ids-fieldrow">
               <div class="ids-field">
@@ -257,7 +279,7 @@ async function submit() {
         </template>
       </fieldset>
 
-      <fieldset class="ids-fieldset">
+      <fieldset v-if="allowsSsh" class="ids-fieldset">
         <legend>SSH (터미널)</legend>
         <label class="ids-switch"><input v-model="form.ssh.enabled" type="checkbox" role="switch" /><i></i>SSH 사용</label>
         <template v-if="form.ssh.enabled">

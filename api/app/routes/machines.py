@@ -2,7 +2,7 @@
 File        : api/app/routes/machines.py
 Description : PC 설정 CRUD, 접속 토큰, 상태 확인
 Created     : 2026-12-19
-Last Updated: 2026-12-19
+Last Updated: 2026-12-31
 """
 import asyncio
 import ipaddress
@@ -24,6 +24,8 @@ from app.deps import Admin, Config, Db, User, audit, require_app_header
 router = APIRouter(prefix="/api")
 
 PROTOCOLS = ("rdp", "ssh")
+# 운영체제별로 접속할 수 있는 방식. macOS는 VNC를 지원할 때 추가한다
+OS_PROTOCOLS = {"linux": ("rdp", "ssh"), "windows": ("rdp",)}
 DEFAULT_PORTS = {"rdp": 3389, "ssh": 22}
 
 # 화면 크기는 기본적으로 접속할 때 브라우저가 정한다. 고정하려면 rdp 고급 설정에 width, height를 함께 준다.
@@ -98,6 +100,9 @@ class ProtocolIn(BaseModel):
 class RdpIn(ProtocolIn):
     # 고정 해상도일 때 화면을 창에 맞춰 채울지(True), 원래 크기로 보여줄지(False)
     fit: bool = True
+    # 오른쪽 Alt 자리의 한/영 키를 Alt_R로 바꿔 보낸다. Guacamole 1.6.0의 RDP는 Hangul 키를 전달하지 못해서
+    # 원격 PC의 한/영 전환 키를 Alt_R로 설정해 쓰는 경우를 위한 것이다 (docs/architecture.md)
+    hangul_alt_r: bool = True
 
 
 class SshIn(ProtocolIn):
@@ -107,6 +112,7 @@ class SshIn(ProtocolIn):
 
 class MachineBody(BaseModel):
     name: str
+    os: Literal["linux", "windows"] = "linux"
     hostname: str
     username: str = ""
     password: str | None = None
@@ -132,6 +138,9 @@ class MachineBody(BaseModel):
     def _check(self):
         if self.rdp is None and self.ssh is None:
             raise ValueError("protocol_required")
+        for protocol in PROTOCOLS:
+            if getattr(self, protocol) is not None and protocol not in OS_PROTOCOLS[self.os]:
+                raise ValueError("protocol_not_allowed")
         for protocol in PROTOCOLS:
             conf = getattr(self, protocol)
             unknown = set(conf.parameters) - ALLOWED_PARAMETERS[protocol] if conf else set()
@@ -193,6 +202,7 @@ def _summary(machine: Machine, last: dict) -> dict:
     return {
         "id": machine.id,
         "name": machine.name,
+        "os": machine.os,
         "hostname": machine.hostname,
         "protocols": _protocols(machine),
         "wol": machine.wol is not None,
@@ -206,6 +216,7 @@ def _detail(machine: Machine, key: str) -> dict:
     return {
         "id": machine.id,
         "name": machine.name,
+        "os": machine.os,
         "hostname": machine.hostname,
         "username": machine.username,
         "wol": {"wait_seconds": DEFAULT_WAKE_SECONDS, **machine.wol} if machine.wol else None,
@@ -239,10 +250,11 @@ def apply(machine: Machine, body: MachineBody, key: str) -> None:
         merge(protocol, conf)
         setattr(machine, protocol, {
             "port": conf.port or DEFAULT_PORTS[protocol], "username": conf.username, "parameters": conf.parameters,
-            **({"fit": conf.fit} if isinstance(conf, RdpIn) else {}),
+            **({"fit": conf.fit, "hangul_alt_r": conf.hangul_alt_r} if isinstance(conf, RdpIn) else {}),
         })
 
     machine.name = body.name
+    machine.os = body.os
     machine.hostname = body.hostname
     machine.username = body.username
     machine.wol = body.wol.model_dump() if body.wol else None
@@ -341,7 +353,12 @@ def issue_token(machine_id: int, prompt: Prompt, request: Request, db: Db, user:
             "width": int(parameters["width"]), "height": int(parameters["height"]),
             "fit": machine.rdp.get("fit", True),
         }
-    return {"token": token, "data_source": "json", "connection_id": connection_id, "fixed_size": fixed}
+    return {
+        "token": token, "data_source": "json", "connection_id": connection_id, "fixed_size": fixed,
+        "os": machine.os,
+        # 화면이 한/영 키와 Ctrl+Alt+Del 버튼을 어떻게 다룰지 정하는 값
+        "hangul_alt_r": protocol == "rdp" and machine.rdp.get("hangul_alt_r", True),
+    }
 
 
 async def _online(host: str, port: int) -> bool:

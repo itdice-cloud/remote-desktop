@@ -156,7 +156,8 @@ def test_machine_has_both_protocols_and_hides_secrets(app):
 
     listed = client_for(app, "user").get("/api/machines").json()
     assert listed == [{
-        "id": 1, "name": "main", "hostname": "127.0.0.1", "protocols": ["rdp", "ssh"], "wol": True, "wol_wait": 120, "last_connected": None,
+        "id": 1, "name": "main", "os": "linux", "hostname": "127.0.0.1", "protocols": ["rdp", "ssh"], "wol": True, "wol_wait": 120,
+        "last_connected": None,
     }]
 
 
@@ -191,6 +192,51 @@ def test_invalid_machine_is_rejected(app, change):
     assert response.status_code == 422
 
 
+def test_os_defaults_to_linux_and_limits_protocols(app):
+    client = client_for(app, "admin")
+    created = client.post("/api/machines", json=MACHINE)
+    assert created.json()["os"] == "linux" and client.get("/api/machines").json()[0]["os"] == "linux"
+
+    windows = client.post("/api/machines", json=MACHINE | {"name": "win", "os": "windows", "ssh": None})
+    assert windows.status_code == 201 and windows.json()["os"] == "windows"
+    assert client.get("/api/machines").json()[1]["protocols"] == ["rdp"]
+
+    # Windows는 SSH를 받지 않고, 모르는 운영체제도 받지 않는다
+    assert client.post("/api/machines", json=MACHINE | {"name": "win2", "os": "windows"}).status_code == 422
+    assert client.post("/api/machines", json=MACHINE | {"name": "mac", "os": "macos", "ssh": None}).status_code == 422
+    # 바꿔서 저장할 때도 같은 규칙
+    assert client.put("/api/machines/1", json=MACHINE | {"os": "windows"}).status_code == 422
+    assert client.put("/api/machines/1", json=MACHINE | {"os": "windows", "ssh": None}).json()["os"] == "windows"
+
+
+def test_hangul_key_option_is_saved_and_reported(app, monkeypatch):
+    monkeypatch.setattr(guac_token, "request_token", lambda url, data: "TOKEN")
+    client = client_for(app, "admin")
+    client.post("/api/machines", json=MACHINE | {"rdp": {"port": 1, "hangul_alt_r": False}})
+    assert client.get("/api/machines/1").json()["rdp"]["hangul_alt_r"] is False
+    assert client.post("/api/machines/1/token", json={"protocol": "rdp"}).json()["hangul_alt_r"] is False
+    assert client.post("/api/machines/1/token", json={"protocol": "ssh"}).json()["hangul_alt_r"] is False  # SSH에는 해당 없음
+
+
+def test_old_database_gets_os_column(tmp_path):
+    import sqlite3
+    from sqlalchemy import text
+    from app.db import make_session_factory
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)  # os 열이 없던 이전 버전의 machines 테이블
+    conn.execute("CREATE TABLE machines (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL UNIQUE, hostname VARCHAR NOT NULL, "
+                 "username VARCHAR NOT NULL, wol JSON, rdp JSON, ssh JSON, secrets VARCHAR NOT NULL)")
+    conn.execute("INSERT INTO machines (name, hostname, username, secrets) VALUES ('old', '10.0.0.1', '', '')")
+    conn.commit()
+    conn.close()
+
+    factory = make_session_factory(f"sqlite:///{path}")
+    with factory() as db:
+        assert db.execute(text("SELECT os FROM machines WHERE name = 'old'")).scalar() == "linux"
+    make_session_factory(f"sqlite:///{path}")  # 다시 열어도 오류가 없다
+
+
 def test_duplicate_name_is_conflict(app):
     client = client_for(app, "admin")
     assert client.post("/api/machines", json=MACHINE).status_code == 201
@@ -214,7 +260,10 @@ def test_token_builds_parameters_per_protocol(app, monkeypatch):
     client = client_for(app, "user")
 
     rdp = client.post("/api/machines/1/token", json={"protocol": "rdp"})
-    assert rdp.json() == {"token": "TOKEN", "data_source": "json", "connection_id": "main-rdp", "fixed_size": None}
+    assert rdp.json() == {
+        "token": "TOKEN", "data_source": "json", "connection_id": "main-rdp", "fixed_size": None,
+        "os": "linux", "hangul_alt_r": True,
+    }
     ssh = client.post("/api/machines/1/token", json={"protocol": "ssh"})
     assert ssh.json()["connection_id"] == "main-ssh"
 

@@ -10,6 +10,10 @@ export const STATE = { IDLE: 0, CONNECTING: 1, WAITING: 2, CONNECTED: 3, DISCONN
 
 export interface TokenInfo {
   token: string;
+  /** 접속하는 PC의 운영체제 */
+  os: "linux" | "windows";
+  /** 한/영 키를 Alt_R로 보낸다 (RDP) */
+  hangul_alt_r: boolean;
   data_source: string;
   connection_id: string;
   /** 고정 해상도로 접속하는 PC면 그 크기. 없으면 브라우저 창 크기를 따른다 */
@@ -81,6 +85,8 @@ export class RemoteScreen {
   private readonly element: HTMLElement;
   private active = true;
   private pendingPaste: { keysym: number; shift: boolean; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** 오른쪽 Alt 자리의 한/영 키를 Alt_R로 바꿔 보낼지. 접속 설정(PC)이 정한다 */
+  hangulAltR = true;
   private hangulAsAltRight = false; // 지금 누른 Hangul 키가 오른쪽 Alt 자리의 한/영 키이면 true (뗄 때도 같은 키로 보낸다)
   private readonly held = new Set<string>(); // 눌려 있는 Ctrl, Shift (원격에 이미 전달된 것)
   private readonly handlers: RemoteHandlers;
@@ -152,7 +158,7 @@ export class RemoteScreen {
   };
 
   private readonly onKeyDown = (event: KeyboardEvent) => {
-    if (isHangulOnAltRight(event)) this.hangulAsAltRight = true;
+    if (this.hangulAltR && isHangulOnAltRight(event)) this.hangulAsAltRight = true;
     if (event.key === "Control" || event.key === "Shift") this.held.add(event.code);
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "v") return;
     event.stopImmediatePropagation(); // 기본 동작은 막지 않아야 paste 이벤트가 난다

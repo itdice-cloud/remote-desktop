@@ -31,6 +31,7 @@ const woke = ref(false);
 const waitSeconds = ref(0);
 const failure = ref<{ title: string; text: string; code?: string } | null>(null);
 const machine = ref<MachineSummary | null>(null);
+const canCtrlAltDel = ref(false); // Windows RDP에서만 Ctrl+Alt+Del 버튼을 보인다
 const actualSize = ref(false); // 고정 해상도를 원래 크기로 보여준다 (넘치면 스크롤)
 const remoteClip = ref("");
 const clipDraft = ref("");
@@ -135,6 +136,8 @@ async function connect(mine: number) {
   const info = await issueToken();
   if (disposed || mine !== run) return;
   fixedSize = info.fixed_size !== null;
+  // Ctrl+Alt+Del은 Windows(RDP)에서만 쓴다. Linux에서는 필요 없어서 버튼을 두지 않는다
+  canCtrlAltDel.value = protocol === "rdp" && info.os === "windows";
   fitMode = info.fixed_size ? (info.fixed_size.fit ? "fill" : "actual") : "shrink";
   actualSize.value = fitMode === "actual";
   await nextTick();
@@ -148,6 +151,7 @@ async function connect(mine: number) {
     },
     resize: fitNow,
   });
+  remote.hangulAltR = info.hangul_alt_r;
   remote.connect(connectQuery(info, width, height));
 }
 
@@ -320,7 +324,7 @@ onBeforeUnmount(() => {
           :disabled="!connected"
         ><i class="ids-icon ids-icon--clipboard" aria-hidden="true"></i></button>
         <button
-          v-if="protocol === 'rdp'"
+          v-if="canCtrlAltDel"
           class="ids-btn ids-btn--ghost ids-btn--icon ids-btn--sm"
           type="button"
           aria-label="Ctrl+Alt+Del 보내기"
